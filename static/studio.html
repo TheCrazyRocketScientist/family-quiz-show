@@ -64,6 +64,7 @@
 
 <h2>Memory book</h2>
 <p class="quiet">Tell the story behind each photo, in any language. It becomes a question now, and the host remembers it for later games.</p>
+<p><label>Who is telling the stories? <input id="teller" placeholder="Your name" autocomplete="off"></label> <span class="quiet">When you say "I" or "Mom", the host will know who you mean.</span></p>
 <form id="askbook"><input placeholder="Ask the book, like: who burned the kheer?" aria-label="Ask the memory book"><button>Ask</button></form>
 <p id="reply" class="note" role="status"></p>
 <div id="book"></div>
@@ -248,6 +249,7 @@ $('immich').onclick = () => busy($('note'), 'Looking in Immich...', async () => 
   return 'Pick the ones you want.';
 });
 $('mic').onclick = () => busy($('note'), '', async () => { await ctx.resume(); await connectMic(); $('mic').textContent = 'My mic is connected'; $('mic').classList.add('on'); });
+$('teller').onchange = () => busy($('note'), '', () => post('teller', $('teller').value, TEXT).then(() => ''));
 $('askbook').onsubmit = e => {
   e.preventDefault();
   const question = e.target.elements[0].value.trim();
@@ -278,7 +280,8 @@ stage.onmessage = async ({ data }) => {
 };
 stage.postMessage({ hello: true });
 
-api('book').then(({ voice, immich, memories }) => {
+api('book').then(({ voice, immich, teller, memories }) => {
+  $('teller').value = teller;
   $('immich').hidden = !immich;
   $('book').replaceChildren(...memories.reverse().map(card));
   if (!voice) $('note').textContent = 'Add SARVAM_API_KEY to .env to turn stories into questions.';

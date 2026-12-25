@@ -110,6 +110,12 @@ class Book(unittest.TestCase):
         with self.assertRaises(ValueError):
             memories.set_hide(photo["id"], [[0.1, 0.2, 0, 0.4]])
 
+    def test_the_host_knows_whose_story_it_is(self):
+        self.assertEqual(server.story({"said": ["I fell."]}), "I fell.")
+        memories.set_teller(" Asha ")
+        self.assertEqual(server.story({"said": ["I fell."]}), "Asha says: I fell.")
+        self.assertIn("Asha's mom", server.outsider())
+
     def test_photo_ids_cannot_reach_other_files(self):
         with self.assertRaises(ValueError):
             memories.path("../.env")
@@ -144,6 +150,23 @@ class Questions(unittest.TestCase):
                 self.assertEqual(server.sound(memory, QUESTION, None), good)
         mixed = {**QUESTION, "hi": {"q": "रिunion कहाँ?", "options": QUESTION["hi"]["options"]}}
         self.assertFalse(server.sound(memory, mixed, None))
+
+    def test_host_never_speaks_as_family(self):
+        for line in ["I love that this is our first ride", "We went to Goa", "यह हमारी पहली यात्रा थी", "मैं और पापा"]:
+            self.assertTrue(server.FIRST_PERSON.search(line), line)
+        for line in ["The family rode a bus in India", "Their mom loved Mumbai", "उनकी माँ हमेशा हँसती थीं", "मैसूर में परिवार"]:
+            self.assertFalse(server.FIRST_PERSON.search(line), line)
+
+    def test_jokes_are_one_short_sentence_in_one_language(self):
+        en, hi = server.LANGUAGES["en"], server.LANGUAGES["hi"]
+        for line, lang, good in [("Asha, Ravi spilled the juice!", en, True), ("आशा, रवि ने जूस गिराया!", hi, True), ("आशा, Ravi ने जूस गिराया!", hi, False),
+                                 ("Asha, वाह!", en, False), ("One. Two. Three.", en, False), ("word " * 30, en, False)]:
+            self.assertEqual(server.clean(line, lang), good, line)
+
+    def test_hints_never_contain_the_answer(self):
+        memory = {"facts": ["They went to Goa."], "question": QUESTION}
+        with patch("server.honest", return_value=True), patch("server.chat", side_effect=["It was Goa!", "वह गोवा था", "Think of beaches."]):
+            self.assertEqual(server.host_line(memory, "give a hint", server.LANGUAGES["en"]), "Think of beaches.")
 
     def test_swapped_relatives_are_noticed(self):
         for hindi, same in [("नाना जी का घर", True), ("नानी जी का घर", False), ("माउसा जी", False)]:

@@ -23,6 +23,17 @@ def save(book):
     draft.replace(BOOK)  # so a crash can't leave half a book
 
 
+def teller():
+    """Whose words the stories are in: the I in "I spilled the juice"."""
+    file = FAMILY / "teller.txt"
+    return file.read_text().strip() if file.exists() else ""
+
+
+def set_teller(name):
+    FAMILY.mkdir(mode=0o700, exist_ok=True)
+    (FAMILY / "teller.txt").write_text(name.strip()[:40])
+
+
 def playable():
     """Memories with a question, or the demo ones if the family hasn't added any."""
     return [m for m in load() if m.get("question")] or json.loads((ROOT / "photos.json").read_text())
@@ -88,6 +99,12 @@ def set_hide(memory_id, boxes):
 def all_facts(besides=None):
     """Everything known from every photo, newest last."""
     return [fact for m in load() if m["id"] != besides for fact in m["facts"]]
+
+
+def facts_about(names, besides=None):
+    """The facts of one other photo that any of these people are in."""
+    others = [m["facts"] for m in load() if m["id"] != besides and m["facts"] and set(m["people"]) & set(names)]
+    return random.choice(others) if others else []
 
 
 def people():

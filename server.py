@@ -5,6 +5,7 @@ python3 server.py --immich-demo   offers photos from Immich's public demo server
 """
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -137,19 +138,36 @@ def as_json(system, user, name, schema):
 def notes(memory):
     """What goes in the memory book, from what the game master said about a photo."""
     return as_json("The user describes a family photo. Return:\n"
-                   "facts: everything they said, as short standalone English sentences with names. Add nothing they did not say.\n"
-                   "people: the names of the people they mentioned, in English letters.",
-                   " ".join(memory["said"]), "notes", NOTES)
+                   "facts: everything they said, as short standalone English sentences with names. Add nothing they did not say. "
+                   "" + outsider() + "\n"
+                   "people: the names of the people they actually mentioned, in English letters. Nobody else.",
+                   story(memory), "notes", NOTES)
 
 
 RESPECT = ("Real family members, including elders, are listening. Be warm and respectful to all of them: call them exactly what the family calls them, "
            "and never insult a person, mock their looks or age, or put them next to an animal or an object. ")
 
 
+def outsider():
+    """Keeps the host from talking as if it were in the family."""
+    name = memories.teller()
+    return ((f"{name} told these stories, so I and me in them mean {name}, and Mom and Dad mean {name}'s mom and dad. " if name else
+             "In these stories, I and we mean the family. ")
+            + "You are an outsider who was never there, so never say I, we or our. ")
+
+
+def story(memory):
+    name = memories.teller()
+    return (f"{name} says: " if name else "") + " ".join(memory["said"])
+
+
+FIRST_PERSON = re.compile(r"\b(i|me|my|mine|we|us|our|ours)\b|(?<![\u0900-\u097f])(मैं|मैंने|मुझे|मेर[ाीे]|हम|हमने|हमें|हमार[ाीे])(?![\u0900-\u097f])", re.I)
+
+
 def draft(memory, other_than=None):
     """A question in both languages, from what the game master said about a photo."""
     # Only names from other photos: given their stories too, it stitches them into nonsense answers.
-    told = {"game master said": memory["said"], "names in this family": memories.people()}
+    told = {"game master said": story(memory), "names in this family": memories.people()}
     if other_than:
         told["already asked"] = {"question": other_than["en"]["q"], "answer": other_than["en"]["options"][0]}
     for _ in range(5):
@@ -162,11 +180,11 @@ def draft(memory, other_than=None):
             "All four must be the same kind of answer: four people for who, four places for where, four things for what, four reasons "
             "for why. For who, use other people from this family, then relations such as Chacha ji or Bua ji. If the true answer to a who "
             "question is not a person, ask something else. Never say highlighted, circled or marked. "
-            + RESPECT + "If they dictated a question, use it. Never give the answer away in the question. "
+            + outsider() + RESPECT + "If they dictated a question, use it. Never give the answer away in the question. "
             + ("Ask about a DIFFERENT fact from the one already asked, so the correct answer is different too.\n"
                if other_than else "Prefer the detail the family will most enjoy remembering.\n") +
             "hi: exactly the same question and options in the same order, in natural spoken Hindi. Write every word in Devanagari, "
-            "including names and English words. Spell relations correctly: मौसा जी, मौसी जी, मामा जी, चाचा जी, बुआ जी, नानी जी.",
+            "including names and English words. Translate small words such as in, the and at. Spell relations correctly: मौसा जी, मौसी जी, मामा जी, चाचा जी, बुआ जी, नानी जी.",
             json.dumps(told, ensure_ascii=False), "quiz", DRAFT)
         if sound(memory, question, other_than):
             return question
@@ -197,6 +215,10 @@ def sound(memory, question, other_than):
         return False
     if re.search("[\u0900-\u097f]", question["en"]["q"] + "".join(question["en"]["options"])) or not same_relatives(question):
         return False
+    if any(FIRST_PERSON.search(text) for lang in ("en", "hi") for text in [question[lang]["q"], *question[lang]["options"]]):
+        return False
+    if any(re.match("(इन|द|एट|ए) ", option) for option in question["hi"]["options"]):  # "in", "the" and "at", only spelled out
+        return False
     q, (right, *wrong) = question["en"]["q"], question["en"]["options"]
     tests = {
         "stated": f'Does the story clearly say that the answer to "{q}" is "{right}"?',
@@ -210,7 +232,7 @@ def sound(memory, question, other_than):
     pairs = [f"{en} = {hi}" for en, hi in zip(question["en"]["options"], question["hi"]["options"])]
     tests["differs"] = "Does any pair in translations name a different person, place or thing in Hindi than in English, such as Nana ji = नानी जी?"
     answers = sarvam("/v2/systemone", json={
-        "model": "sarvam-prism", "state": {"story": " ".join(memory["said"]), "question": q, "answers": [right, *wrong], "translations": pairs},
+        "model": "sarvam-prism", "state": {"story": story(memory), "question": q, "answers": [right, *wrong], "translations": pairs},
         "questions": {k: {"type": "noul", "instructions": t} for k, t in tests.items()},
     })["answers"]
     if other_than and right.lower() == other_than["en"]["options"][0].lower():
@@ -299,25 +321,35 @@ def remark(memory, player, option, right, lang):
     """One line from the host after the answer, using what the family has told us."""
     if not api_key():
         return ""
-    mood = "They got it right. Be delighted" if right else "They got it wrong. Joke kindly about the guess"
-    older = memories.all_facts(besides=memory["id"])[-30:]
-    line = chat(
-        f"You are the witty host of a family quiz show, talking to {player}. The result has just been announced. {mood}, "
-        f"and bring up the story behind the photo, in one spoken sentence in {lang['name']} of at most 20 words. "
-        "If one of the older family stories makes a good running joke, you may use it. "
-        "Use only the facts given and never invent any. Do not repeat the result, and do not mention winning or money. "
-        f"No pet names, no scolding, no emoji. Call the player {player} or nothing, and only mention people who are in the facts. " + RESPECT
-        + (" Write only in Devanagari, use the respectful आप and avoid words that depend on their gender."
-           if lang["code"] == "hi-IN" else ""),
-        json.dumps({"facts about this photo": memory["facts"], "they answered": option,
-                    "older family stories": older}, ensure_ascii=False))
-    return line if honest(line, memory["facts"] + older) else ""
+    facts, older = memory["facts"], memories.facts_about(memory["people"], besides=memory["id"])
+    if older and random.random() < 0.3:  # one or the other: given both, it joins them into one story that never happened
+        facts = older
+    ask = (
+        f"You host a family quiz show. {player} just {'got a question right' if right else 'guessed wrong'}. Say one short, warm, "
+        f"{'delighted' if right else 'gently teasing'} sentence to {player} in {lang['name']}, at most 18 words, that mentions one thing "
+        "from what happened. Only use what is given. Don't say whether the answer was right. No emoji. " + outsider() + RESPECT
+        + (f"{player} is the storyteller, so call them you. " if player == memories.teller() else "")
+        + ("Write everything in Devanagari, names too, and use आप." if lang["code"] == "hi-IN" else ""))
+    told = json.dumps({"what happened": facts, "they answered": option}, ensure_ascii=False)
+    for _ in range(2):  # then rather no joke than a bad one
+        line = chat(ask, told)
+        if clean(line, lang) and honest(line, facts):
+            return line
+    return ""
+
+
+def clean(line, lang):
+    """One short sentence, all in one language, from someone outside the family."""
+    other = "[A-Za-z]" if lang["code"] == "hi-IN" else "[\u0900-\u097f]"
+    return (len(line.split()) <= 26 and len(re.findall(r"[.!?।]+(?=\s|$)", line)) <= 2
+            and not re.search(other, line) and not FIRST_PERSON.search(line))
 
 
 def honest(line, facts):
     """Whether the host stuck to what the family told us. Made-up family stories are worse than no story."""
     invented = sarvam("/v2/systemone", json={
-        "model": "sarvam-prism", "state": {"known facts": facts, "host said": line},
+        "model": "sarvam-prism", "state": {"known facts": facts, "I and my in the facts means": memories.teller() or "someone in the family",
+                                           "host said": line},
         "questions": {"invented": {"type": "noul", "instructions":
                                    "Does the host claim something about the family, a person or the photo that is not in the known facts?",
                                    "criteria": {"true": "It states an event, person, relation, object or habit the facts don't mention",
@@ -332,14 +364,16 @@ def host_line(memory, order, lang):
         line = chat(
             f"You are the warm host of a family quiz show. The game master has privately told you what to do. Do it in one or two short "
             f"spoken sentences in {lang['name']}, to the players. Never mention the game master, and never reveal the answer "
-            "unless they told you to. Use only the facts given. No emoji. " + RESPECT
+            "unless they told you to. Use only the facts given. No emoji. " + outsider() + RESPECT
             + (" Write only in Devanagari." if lang["code"] == "hi-IN" else ""),
             json.dumps({"game master says": order, "facts about this photo": memory["facts"],
                         "question": memory["question"]["en"]["q"], "secret answer": memory["question"]["en"]["options"][0]},
                        ensure_ascii=False))
-        if honest(line, memory["facts"] + [order]):
+        leaked = any(a.lower() in line.lower() and a.lower() not in order.lower()
+                     for a in (memory["question"][code]["options"][0] for code in ("en", "hi")))
+        if not leaked and not FIRST_PERSON.search(line) and honest(line, memory["facts"] + [order]):
             return line
-    raise ValueError("The host kept making things up. Try telling them exactly what to say.")
+    raise ValueError("The host couldn't say that well without giving something away. Try telling them exactly what to say.")
 
 
 def ask_book(question):
@@ -404,7 +438,7 @@ class Handler(SimpleHTTPRequestHandler):
     # The game master's page
 
     def get_book(self, parts, query, body):
-        return {"voice": bool(api_key()), "immich": bool(IMMICH), "memories": memories.load()}
+        return {"voice": bool(api_key()), "immich": bool(IMMICH), "teller": memories.teller(), "memories": memories.load()}
 
     def get_photo(self, parts, query, body):
         return memories.path(parts[0]).read_bytes(), "image/jpeg"
@@ -431,6 +465,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def post_hide(self, parts, query, body):
         return memories.set_hide(parts[0], json.loads(body))
+
+    def post_teller(self, parts, query, body):
+        memories.set_teller(body.decode())
+        return {}
 
     def post_tell(self, parts, query, body):
         said = self.words(body)
