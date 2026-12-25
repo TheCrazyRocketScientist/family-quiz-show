@@ -19,6 +19,8 @@ python3 server.py
 2. Check the questions. The green answer is the right one.
 3. Open **the stage**, http://localhost:8000, connect your mic and start. The host does the rest. From your own page you can accept an answer, skip, pause, or tell the host what to say.
 
+There are two ways to play. In the **hot seat**, players take turns, with lifelines and a money ladder. In **Fastest voice**, everyone answers at once by saying their name and then the answer, and the first right one wins.
+
 With no photos added, the stage plays four demo questions.
 
 ### Play over Google Meet

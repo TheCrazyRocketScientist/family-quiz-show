@@ -28,6 +28,11 @@ ONLY_HERE = ("default-src 'self'; img-src 'self' blob: data:; media-src 'self' b
 LANGUAGES = {
     "hi": {
         "name": "Hindi", "code": "hi-IN", "speaker": "shubh_hi_customer",
+        "race_ask": "यह सवाल सबके लिए है. पहले अपना नाम बोलिए, फिर जवाब. {q}",
+        "race_wrong": "नहीं, {option} नहीं. कोई और?",
+        "race_who": "सही जवाब! पर यह बोला किसने? अपना नाम बताइए.",
+        "race_unsure": "समझ नहीं आया. पहले अपना नाम बोलिए, फिर जवाब.",
+        "race_end": "खेल ख़त्म! जीत हुई है {player} की. सबने बहुत अच्छा खेला!",
         "ask": "{player}, {amount} के लिए आपका सवाल. {q}",
         "lock": "आपने कहा {pick}, {option}. लॉक कर दें?",
         "unlock": "ठीक है, सोच लीजिए. आपका जवाब क्या है?",
@@ -42,6 +47,11 @@ LANGUAGES = {
     },
     "en": {
         "name": "English", "code": "en-IN", "speaker": "shubh_en_recovery",
+        "race_ask": "This one is for everyone. Say your name, then your answer. {q}",
+        "race_wrong": "No, not {option}. Anyone else?",
+        "race_who": "That's right! But who said it? Tell me your name.",
+        "race_unsure": "I didn't get that. Say your name, then your answer.",
+        "race_end": "And that's the game! The winner is {player}. Well played, everyone!",
         "ask": "{player}, for {amount}, here is your question. {q}",
         "lock": "You said {pick}, {option}. Shall I lock it?",
         "unlock": "No problem, think again. What's your answer?",
@@ -217,6 +227,50 @@ def understand(said, options, stage):
     return answer["choice"] if answer["probabilities"][answer["choice"]] >= 0.6 else "unsure"
 
 
+def shouted(said, options, players):
+    """Who answered what, in the order they spoke, when everyone answers at once: [(player or None, letter or None)]."""
+    # It gives back the answer's words, not its letter: asked for letters, it sometimes just counts A, B, C.
+    entry = {"type": "object", "required": ["name_said", "player", "answer"], "additionalProperties": False, "properties": {
+        "name_said": {"type": "string"},
+        "player": {"type": "string", "enum": [*players, "unknown"]},
+        "answer": {"type": "string", "enum": [*options.values(), "none"]}}}
+    heard = as_json("Several players of a quiz answered out loud, maybe at the same time. From the transcript, list each answer in the "
+                    "order it was spoken, with the player whose name goes with it. Players say their own name first. When two names come "
+                    "together and then two answers, the first name goes with the first answer. Names and answers may be in any language "
+                    "or script, and an answer may be a letter or a position. name_said: the player's name copied exactly from the "
+                    "transcript, or empty if they said none. Use unknown if no name was said, and none if no answer was.",
+                    json.dumps({"players": players, "answers": options, "transcript": said}, ensure_ascii=False), "shouted",
+                    {"type": "object", "required": ["heard"], "additionalProperties": False,
+                     "properties": {"heard": {"type": "array", "items": entry}}})["heard"]
+    letters = {option: letter for letter, option in options.items()}
+    # Without a name it tends to guess one, so the name has to really be in what was said.
+    guesses = {h["player"] for h in heard if h["player"] != "unknown" and not (
+        h["name_said"].strip() and h["name_said"] in said and h["name_said"] not in letters)}
+    if guesses:  # or a real name, written in another script than the player list
+        sure = sarvam("/v2/systemone", json={"model": "sarvam-prism", "state": {"transcript": said}, "questions": {
+            name: {"type": "noul", "instructions": f'Is the name "{name}" said in the transcript, in any script or spelling?'} for name in guesses}})["answers"]
+        guesses = {name for name in guesses if sure[name]["noul"] < 0.2}  # measured: 0.43 or more if said, 0.03 or less if not
+    named = [(h["player"], letters.get(h["answer"])) for h in heard if h["player"] not in guesses | {"unknown"}]
+    if named:
+        return named
+    move = understand(said, options, "pick")  # it also makes up extra answers when nobody gave a name
+    return [(None, move)] if move in options else []
+
+
+def fastest(heard, right, out):
+    """Goes through what was heard until someone is right. Only a player's first answer counts."""
+    wrong, out = [], set(out)
+    for player, letter in heard:
+        if not letter or player in out:
+            continue
+        if letter == right:
+            return {"right": True, "player": player, "pick": letter, "wrong": wrong}
+        wrong.append({"player": player, "pick": letter})
+        if player:
+            out.add(player)
+    return {"right": False, "player": None, "pick": None, "wrong": wrong}
+
+
 def remark(memory, player, option, right, lang):
     """One line from the host after the answer, using what the family has told us."""
     if not api_key():
@@ -387,11 +441,14 @@ class Handler(SimpleHTTPRequestHandler):
         return {"voice": bool(api_key()),
                 "photos": [{"id": m["id"], "mark": m["mark"], "hide": m.get("hide", []), "credit": m.get("credit", "")} for m in memories.playable()]}
 
+    def get_right(self, parts, query, body):
+        return {"right": memories.shuffled(memories.find(parts[0]), query["lang"], query["game"])[1]}
+
     def post_ask(self, parts, query, body):
         memory, lang = memories.find(parts[0]), LANGUAGES[query["lang"]]
         q = memory["question"][query["lang"]]["q"]
         options, _ = memories.shuffled(memory, query["lang"], query["game"])
-        text = lang["ask"].format(player=query["player"], amount=query["amount"], q=q)
+        text = lang["race_ask" if "race" in query else "ask"].format(player=query["player"], amount=query["amount"], q=q)
         return {"q": q, "options": options, "text": text,
                 "audio": speak(text + " " + " ".join(f"{k}: {v}." for k, v in options.items()), lang)}
 
@@ -408,12 +465,24 @@ class Handler(SimpleHTTPRequestHandler):
         return {"said": said, "move": move,
                 "times": {"listen": round(heard - started, 2), "understand": round(time.monotonic() - heard, 2)}}
 
+    def post_race(self, parts, query, body):
+        """Everyone answers at once. With `who`, only finds out whose voice it was."""
+        memory, lang = memories.find(parts[0]), LANGUAGES[query["lang"]]
+        said, players = self.words(body), json.loads(query["players"])
+        options, answer = memories.shuffled(memory, query["lang"], query["game"])
+        options = {k: v for k, v in options.items() if k not in query.get("gone", "")}
+        heard = shouted(said, options, players) if said.strip() else []
+        if "who" in query:
+            return {"said": said, "player": next((player for player, _ in heard if player), None)}
+        return {"said": said, **fastest(heard, answer, json.loads(query["out"]))}
+
     def post_line(self, parts, query, body):
         """One of the host's fixed lines, such as "Shall I lock it?"."""
         memory, lang = memories.find(parts[0]), LANGUAGES[query["lang"]]
         options, _ = memories.shuffled(memory, query["lang"], query["game"])
         pick = query.get("pick", "")
-        text = lang[query["line"]].format(pick=pick, option=options.get(pick, ""), amount=query.get("amount", ""))
+        text = lang[query["line"]].format(pick=pick, option=options.get(pick, ""), amount=query.get("amount", ""),
+                                          player=query["player"])
         return {"text": text, "audio": speak(text, lang)}
 
     def post_fifty(self, parts, query, body):
@@ -428,6 +497,8 @@ class Handler(SimpleHTTPRequestHandler):
         right = query["pick"] == answer or "accept" in query  # the game master can overrule the host
         text = lang["right" if right else "wrong"].format(pick=answer, option=options[answer])
         text = f"{text} {remark(memory, query['player'], options.get(query['pick'], ''), right, lang)}".strip()
+        if "race" in query and right:
+            text = f"{query['player']}! {text}"
         return {"right": right, "answer": query["pick"] if "accept" in query and query["pick"] else answer,
                 "text": text, "audio": speak(text, lang)}
 

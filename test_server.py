@@ -50,6 +50,24 @@ class Game(unittest.TestCase):
                 self.assertEqual(len(set(gone)), 2)
                 self.assertNotIn(memories.shuffled({"id": "a", "question": QUESTION}, "en", game)[1], gone)
 
+    def test_fastest_right_answer_wins(self):
+        for heard, out, player, wrong in [
+            ([("Asha", "B"), ("Ravi", "A"), ("Meera", "A")], [], "Ravi", ["Asha"]),
+            ([("Asha", "B"), ("Asha", "A")], [], None, ["Asha"]),  # no second guesses
+            ([("Asha", "A"), ("Ravi", "A")], ["Asha"], "Ravi", []),
+            ([("Asha", None)], [], None, []),
+        ]:
+            got = server.fastest(heard, "A", out)
+            self.assertEqual((got["player"], [w["player"] for w in got["wrong"]]), (player, wrong))
+        self.assertTrue(server.fastest([(None, "A")], "A", [])["right"])
+
+    def test_a_guessed_name_does_not_win(self):
+        for name, player in [("Asha", "Asha"), ("", None), ("Ravi", None), ("Goa", None)]:
+            reply = {"heard": [{"name_said": name, "player": "Asha", "answer": "Goa"}]}
+            with patch("server.as_json", return_value=reply), patch("server.sarvam", return_value={"answers": {"Asha": {"noul": 0.1}}}), \
+                    patch("server.understand", return_value="A"):
+                self.assertEqual(server.shouted("Asha, Goa!", OPTIONS, ["Asha", "Ravi"]), [(player, "A")])
+
     def test_game_master_can_overrule(self):
         query = {"lang": "en", "game": "1", "player": "Asha", "pick": "X"}
         with patch("memories.find", return_value={"id": "a", "question": QUESTION}), patch("server.api_key", return_value=None):

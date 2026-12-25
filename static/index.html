@@ -39,6 +39,10 @@
   #ladder .won { opacity: .55; }
   #ladder .now { background: linear-gradient(#ffc34d, #ff8a00); color: var(--ink); border-radius: 5px; opacity: 1; }
 
+  #ladder button { all: unset; cursor: pointer; flex: 1; display: flex; justify-content: space-between; gap: 20px; }
+  #ladder button:focus-visible { outline: 2px solid #fff; }
+  #ladder .out { opacity: .45; text-decoration: line-through; }
+
   /* The pointed bars, joined by a line that runs off both edges of the screen */
   .bar { --tip: 26px; position: relative; isolation: isolate; border: 0; border-radius: 0; background: var(--rim); color: #fff;
     clip-path: polygon(0 50%, var(--tip) 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, var(--tip) 100%); }
@@ -91,11 +95,13 @@
   <h1>Family Quiz Show</h1>
   <p id="intro"></p>
   <h2>Who's playing?</h2>
-  <p>Players take turns in the hot seat. The host speaks to each in their own language.</p>
+  <p><select id="mode" aria-label="How to play"><option value="turns">Take turns in the hot seat<option value="race">Fastest voice: everyone answers at once</select></p>
+  <p id="rules"></p>
   <div class="row" id="players">
     <span><input value="Paranjay" aria-label="First player"> <select aria-label="First player's language"><option value="hi">Hindi<option value="en">English</select></span>
     <span><input value="Lokesh" aria-label="Second player"> <select aria-label="Second player's language"><option value="hi">Hindi<option value="en" selected>English</select></span>
   </div>
+  <div class="row"><button id="more">Add a player</button></div>
   <h2>How will the host hear you?</h2>
   <p>Use your mic if you're in the room. On Google Meet, connect the call too, then share this tab with its audio. The host only listens after asking a question.</p>
   <div class="row">
@@ -144,10 +150,13 @@ let turn = 0, playing = null;
 
 const status = text => { $('status').textContent = text; tellMaster(); };
 const amount = n => n ? rungs[n - 1] : '₹0';
-const playerAt = i => {
-  const row = $('players').children[i % $('players').children.length];
-  return { player: row.children[0].value.trim() || `Player ${i + 1}`, lang: row.children[1].value };
+const racing = () => $('mode').value === 'race';
+const players = () => {
+  const all = [...$('players').children].map(row => ({ player: row.children[0].value.trim(), lang: row.children[1].value })).filter(p => p.player);
+  return all.length ? all : [{ player: 'Player 1', lang: 'en' }];
 };
+const playerAt = i => players()[i % players().length];
+let scores = {}; // questions won by each player, in a race
 
 function tellMaster() {
   master.postMessage({ playing: !!q && !$('game').hidden, id: q?.id, lang: q?.lang, player: q?.player, question: q?.text,
@@ -184,7 +193,16 @@ async function say(step, { text, audio }) {
 }
 
 function draw() {
-  $('ladder').replaceChildren(...rungs.map((rung, i) => {
+  $('lifelines').hidden = racing();
+  $('ladder').replaceChildren(...racing() ? players().map(({ player }) => {
+    const li = document.createElement('li'), button = document.createElement('button');
+    button.append(player, Object.assign(document.createElement('span'), { textContent: scores[player] || 0 }));
+    button.title = 'Give this question to ' + player;
+    button.onclick = () => { if (!q.done) act(step => award(step, player)); };
+    li.className = q.winner === player ? 'now' : q.out.includes(player) ? 'out' : '';
+    li.append(button);
+    return li;
+  }) : rungs.map((rung, i) => {
     const li = document.createElement('li');
     li.append(Object.assign(document.createElement('span'), { textContent: i + 1 }), rung);
     li.className = (i < won ? 'won' : (i + 1) % SAFE ? '' : 'safe') + (i === (q.done ? won - 1 : won) ? ' now' : '');
@@ -195,7 +213,7 @@ function draw() {
     b.textContent = letter;
     button.append(b, option);
     button.className = 'bar ' + (q.gone.includes(letter) ? 'gone' : letter === q.answer ? 'right' : letter === q.pick ? (q.done ? 'wrong' : 'pick') : '');
-    button.disabled = q.gone.includes(letter);
+    button.disabled = racing() || q.gone.includes(letter);
     button.onclick = () => { if (!q.done) act(step => choose(step, letter)); };
     return button;
   }));
@@ -237,7 +255,8 @@ function sting(right) {
 async function ask(step) {
   if (asked >= rungs.length) return finish(step);
   const photo = photos[asked];
-  q = { ...photo, ...playerAt(asked), options: {}, gone: '', pick: null, stage: 'pick', done: false, unsure: 0, before: won };
+  q = { ...photo, ...playerAt(asked), options: {}, gone: '', pick: null, stage: 'pick', done: false, unsure: 0, before: won, out: [], winner: null };
+  if (racing()) q.player = 'Everyone';
   asked++;
   coverUp(document.querySelector('.cover'), photo.hide); // before the photo, so nothing shows early
   document.querySelector('.photo').src = 'api/photo/' + photo.id;
@@ -248,7 +267,7 @@ async function ask(step) {
   $('said').textContent = '';
   status('');
   draw();
-  const question = await step(call('ask', { amount: rungs[won] }));
+  const question = await step(call('ask', { amount: rungs[won], ...(racing() && { race: 1 }) }));
   q.options = question.options;
   q.text = question.q;
   q.asked = question;
@@ -257,7 +276,60 @@ async function ask(step) {
   await hear(step);
 }
 
+// Everyone answers at once: the first right answer wins, and a wrong one puts you out for this question
+async function hearAll(step) {
+  if (!Object.keys(inputs).length) return status('Click the name of whoever was first, or type what they said.');
+  hush();
+  note(880, 0, 0.2);
+  await step(sleep(250));
+  status('Listening to everyone. Say your name, then your answer.');
+  const answer = await step(record());
+  if (!answer) return status('Not listening. Nobody answered: press Listen again, or click a name.');
+  await handleAll(step, answer.blob, answer.blob.type);
+}
+
+async function handleAll(step, body, type) {
+  status('Not listening. Checking who was first...');
+  const race = extra => call('race', { players: JSON.stringify(players().map(p => p.player)), out: JSON.stringify(q.out), ...extra }, { body, headers: { 'Content-Type': type } });
+  if (q.stage === 'who') {
+    const { said, player } = await step(race({ who: 1 }));
+    status(`Heard: "${said}"`);
+    return player ? award(step, player) : status("Not listening. Click the name of whoever got it.");
+  }
+  const { said, right, player, wrong } = await step(race());
+  status(`Heard: "${said}"`);
+  q.out.push(...wrong.map(w => w.player).filter(Boolean));
+  q.gone += [...new Set(wrong.map(w => w.pick))].join('');
+  draw();
+  if (right && player) return award(step, player);
+  if (right) { q.stage = 'who'; await line(step, 'race_who'); return hearAll(step); }
+  if (players().every(p => q.out.includes(p.player))) return award(step, null);
+  if (!wrong.length && ++q.unsure > 2) return status('Not listening. Press Listen again, or click a name.');
+  await line(step, wrong.length ? 'race_wrong' : 'race_unsure', { pick: wrong.at(-1)?.pick || '' });
+  await hearAll(step);
+}
+
+// Ends the question for the winner, or for nobody
+async function award(step, player) {
+  q.stage = 'locked';
+  const { right } = await step(api(`right/${q.id}?${new URLSearchParams({ lang: q.lang, game })}`));
+  const result = call('lock', { race: 1, player: player || 'everyone', pick: player ? right : '' });
+  result.catch(() => {});
+  q.done = true;
+  q.answer = right;
+  q.gone = q.gone.replace(right, '');
+  q.winner = player;
+  if (player) scores[player] = (scores[player] || 0) + 1;
+  draw();
+  sting(!!player);
+  status(player ? `${player} gets it!` : 'Nobody got this one.');
+  await say(step, await step(result));
+  await step(sleep(3000));
+  await ask(step);
+}
+
 async function hear(step) {
+  if (racing()) return hearAll(step);
   if (!Object.keys(inputs).length) return status(`${q.player}, click or type your answer.`);
   status(`Listening to ${q.player}`);
   const answer = await step(record());
@@ -266,6 +338,7 @@ async function hear(step) {
 }
 
 async function handle(step, body, type, since) {
+  if (racing()) return handleAll(step, body, type);
   status('Not listening. Thinking...');
   const { said, move, times } = await step(call('hear', { stage: q.stage }, { body, headers: { 'Content-Type': type } }));
   if (times) log(`understood after ${((performance.now() - since) / 1000).toFixed(1)} s ${JSON.stringify(times)}`);
@@ -336,6 +409,13 @@ async function family(step) {
 
 async function finish(step) {
   q = { ...q, options: {}, pick: null, done: true, text: amount(won) };
+  if (racing()) {
+    const best = Math.max(0, ...Object.values(scores)), top = players().map(p => p.player).filter(p => best && scores[p] === best);
+    q.text = top.join(' + ') || '0';
+    draw();
+    status('Press Next question to play again.');
+    return top.length ? line(step, 'race_end', { player: top.join(', ') }) : line(step, 'end', { amount: '0' });
+  }
   draw();
   status('Press Next question to play again.');
   await line(step, 'end', { amount: amount(won) });
@@ -348,6 +428,7 @@ function newGame() {
   game = String(Math.floor(Math.random() * 1e9));
   used = {};
   won = asked = 0;
+  scores = {};
 }
 
 const next = () => act(async step => {
@@ -358,6 +439,21 @@ const pause = () => act(async () => status('Paused. The host is not listening.')
 const again = () => act(hear);
 
 $('start').onclick = async () => { $('setup').hidden = true; $('game').hidden = false; await ctx.resume(); next(); };
+$('more').onclick = () => {
+  const row = $('players').lastElementChild.cloneNode(true);
+  row.children[0].value = '';
+  row.children[0].placeholder = 'Name';
+  row.children[0].setAttribute('aria-label', 'Another player');
+  row.children[1].setAttribute('aria-label', "Another player's language");
+  $('players').append(row);
+  row.children[0].focus();
+};
+$('mode').onchange = () => {
+  $('rules').textContent = racing()
+    ? 'After the beep, say your name and then your answer: "Lokesh, Goa!" The first right answer wins. The question language follows the player list.'
+    : 'The host speaks to each player in their own language.';
+};
+$('mode').onchange();
 $('next').onclick = next;
 $('pause').onclick = pause;
 $('again').onclick = again;
@@ -375,7 +471,7 @@ master.onmessage = ({ data }) => {
   if (!data.cmd || !q || $('game').hidden) return;
   ({
     skip: next, pause, again,
-    accept: () => act(step => lock(step, true)),
+    accept: () => racing() ? status('Click the name of whoever got it, on the stage.') : act(step => lock(step, true)),
     say: () => act(async step => { await say(step, await step(call('host', {}, { body: data.text, headers: { 'Content-Type': 'text/plain' } }))); if (!q.done) return hear(step); await step(sleep(2000)); await ask(step); }),
   })[data.cmd]?.();
 };
