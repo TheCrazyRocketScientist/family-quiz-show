@@ -109,10 +109,11 @@ class Questions(unittest.TestCase):
         for memory in json.loads((server.ROOT / "photos.json").read_text()):
             server.check(memory["question"])
 
-    def test_invented_answers_and_mixed_scripts_are_rejected(self):
+    def test_invented_or_rude_answers_and_mixed_scripts_are_rejected(self):
         memory = {"said": ["Goa trip"]}
-        for stated, misfit, good in [(0.97, 0.03, True), (0.57, 0.03, False), (0.97, 0.96, False)]:
-            with patch("server.sarvam", return_value={"answers": {"stated": {"noul": stated}, "misfit": {"noul": misfit}}}):
+        for stated, misfit, rude, good in [(0.97, 0.03, 0.04, True), (0.57, 0.03, 0.04, False), (0.97, 0.96, 0.04, False), (0.97, 0.03, 0.6, False)]:
+            with patch("server.sarvam", return_value={"answers": {
+                    "stated": {"noul": stated}, "misfit": {"noul": misfit}, "rude": {"noul": rude}}}):
                 self.assertEqual(server.sound(memory, QUESTION, None), good)
         mixed = {**QUESTION, "hi": {"q": "रिunion कहाँ?", "options": QUESTION["hi"]["options"]}}
         self.assertFalse(server.sound(memory, mixed, None))

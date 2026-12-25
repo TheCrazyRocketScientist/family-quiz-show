@@ -126,21 +126,29 @@ def notes(memory):
                    " ".join(memory["said"]), "notes", NOTES)
 
 
+RESPECT = ("Real family members, including elders, are listening. Be warm and respectful to all of them: call them exactly what the family calls them, "
+           "with correct Hindi spelling (मौसा जी, मौसी जी, मामा जी, चाचा जी, बुआ जी, नानी जी), "
+           "and never insult a person, mock their looks or age, or put them next to an animal or an object. ")
+
+
 def draft(memory, other_than=None):
     """A question in both languages, from what the game master said about a photo."""
     told = {"game master said": memory["said"], "part of the photo is highlighted for the players": memory["mark"],
-            "names in this family": memories.people()}
+            "names in this family": memories.people(), "background from other photos": memories.all_facts(besides=memory["id"])[-30:]}
     if other_than:
         told["already asked"] = {"question": other_than["en"]["q"], "answer": other_than["en"]["options"][0]}
     for _ in range(5):
         question = as_json(
             "You prepare a family quiz about one photo, from what the game master said about it. Return:\n"
             "en: one multiple-choice question about the photo, in English, with 4 options of at most 5 words each. "
-            "The FIRST option is the correct answer and must come from what they said. The other three are wrong but believable and funny. "
+            "The FIRST option is the correct answer and must come from what they said. The other three are wrong, but someone who knows "
+            "this family could believe them: they fit the place, time, occasion and people in the story. "
             "All four must be the same kind of answer: four people for who, four places for where, four things for what, four reasons "
-            "for why. If they dictated a question, use it. Never give the answer away in the question. "
+            "for why. For who, use other people from this family, then relations such as Chacha ji or Bua ji. If the true answer to a who "
+            "question is not a person, ask something else. Use the background only for believable wrong answers, never for the correct one. "
+            + RESPECT + "If they dictated a question, use it. Never give the answer away in the question. "
             + ("Ask about a DIFFERENT fact from the one already asked, so the correct answer is different too.\n"
-               if other_than else "Prefer the funniest detail.\n") +
+               if other_than else "Prefer the detail the family will most enjoy remembering.\n") +
             "hi: exactly the same question and options in the same order, in natural spoken Hindi. Write every word in Devanagari, "
             "including names and English words.",
             json.dumps(told, ensure_ascii=False), "quiz", DRAFT)
@@ -158,11 +166,15 @@ def sound(memory, question, other_than):
     # English letters inside Hindi words, which the host then can't say.
     if re.search("[A-Za-z]", question["hi"]["q"] + "".join(question["hi"]["options"])):
         return False
+    if re.search("[\u0900-\u097f]", question["en"]["q"] + "".join(question["en"]["options"])) or "माउसा" in str(question["hi"]):
+        return False
     q, (right, *wrong) = question["en"]["q"], question["en"]["options"]
     tests = {
         "stated": f'Does the story clearly say that the answer to "{q}" is "{right}"?',
         "misfit": "Does any of the four answers fail to fit the question grammatically, such as an event or a date offered "
                   "for a who question?",
+        "rude": "Would any answer embarrass or insult a family elder, such as an animal or an object offered next to a person's name, "
+                "or a joke about someone's looks or age?",
     }
     answers = sarvam("/v2/systemone", json={
         "model": "sarvam-prism", "state": {"story": " ".join(memory["said"]), "question": q, "answers": [right, *wrong]},
@@ -171,7 +183,7 @@ def sound(memory, question, other_than):
     if other_than and right.lower() == other_than["en"]["options"][0].lower():
         return False
     # Measured on 17 good and bad examples: good ones scored 0.95 or more, and 0.04 or less.
-    return answers["stated"]["noul"] > 0.9 and answers["misfit"]["noul"] < 0.5
+    return answers["stated"]["noul"] > 0.9 and answers["misfit"]["noul"] < 0.5 and answers["rude"]["noul"] < 0.3
 
 
 def check(question):
@@ -216,7 +228,7 @@ def remark(memory, player, option, right, lang):
         f"and bring up the story behind the photo, in one spoken sentence in {lang['name']} of at most 20 words. "
         "If one of the older family stories makes a good running joke, you may use it. "
         "Use only the facts given and never invent any. Do not repeat the result, and do not mention winning or money. "
-        "No pet names, no scolding, no emoji."
+        "No pet names, no scolding, no emoji. " + RESPECT
         + (" Write only in Devanagari, use the respectful आप and avoid words that depend on their gender."
            if lang["code"] == "hi-IN" else ""),
         json.dumps({"facts about this photo": memory["facts"], "they answered": option,
@@ -242,7 +254,7 @@ def host_line(memory, order, lang):
         line = chat(
             f"You are the warm host of a family quiz show. The game master has privately told you what to do. Do it in one or two short "
             f"spoken sentences in {lang['name']}, to the players. Never mention the game master, and never reveal the answer "
-            "unless they told you to. Use only the facts given. No emoji."
+            "unless they told you to. Use only the facts given. No emoji. " + RESPECT
             + (" Write only in Devanagari." if lang["code"] == "hi-IN" else ""),
             json.dumps({"game master says": order, "facts about this photo": memory["facts"],
                         "question": memory["question"]["en"]["q"], "secret answer": memory["question"]["en"]["options"][0]},
