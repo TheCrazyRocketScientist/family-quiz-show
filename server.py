@@ -50,7 +50,7 @@ def setting(name):
     if os.environ.get(name):
         return os.environ[name]
     env = ROOT / ".env"
-    match = re.search(rf"^{name}=(.+)$", env.read_text(), re.M) if env.exists() else None
+    match = re.search(rf"^{name}[ \t]*=(.+)$", env.read_text(), re.M) if env.exists() else None
     return match.group(1).strip().strip("\"'") if match else None
 
 
@@ -72,11 +72,11 @@ def speak(text, lang):
     })["audios"][0]
 
 
-def listen(audio, content_type, lang, player):
-    # The answer is deliberately not sent as a hint: that could bias what it hears.
+def listen(audio, content_type, lang):
+    # No keyterms: given the player's name as a hint, it "hears" that name in silence.
     return sarvam("/speech-to-text",
                   files={"file": ("answer.webm", audio, content_type)},
-                  data={"model": "saaras:v4", "language_code": lang["code"], "keyterms": [player]})["transcript"]
+                  data={"model": "saaras:v4", "language_code": lang["code"]})["transcript"]
 
 
 def chat(system, user, **extra):
@@ -97,7 +97,8 @@ def final_year(said):
     schema = {"type": "object", "properties": {"year": {"type": ["integer", "null"]}},
               "required": ["year"], "additionalProperties": False}
     reply = chat("A quiz player was asked which year a photo was taken. Return the four-digit year they finally "
-                 "settled on, or null if they gave none. They may correct themselves. Do not guess.", said,
+                 "settled on, or null if they gave none. The year may be written in words in any language. "
+                 "They may correct themselves. An unsure answer such as 'maybe 2015' still counts.", said,
                  response_format={"type": "json_schema",
                                   "json_schema": {"name": "answer", "strict": True, "schema": schema}})
     return json.loads(reply)["year"]
@@ -147,9 +148,10 @@ def reaction(photo, player, said, verdict, lang):
         return lang[verdict].format(answer=answer)
     line = chat(
         f"You host a family quiz show. Reply with one short, playful spoken sentence in {lang['name']}, under 20 words. "
-        "Say whether they were right and give the correct answer. Tease gently. "
+        "Say whether they were right and give the correct answer. Be warm, as if to a grandparent: "
+        "never scold or tell them to try harder. No pet names. Say the answer was wrong, not the person. If the verdict is wrong, don't say they were close, almost or warm. "
         "Use only the facts given and never invent family details. No emoji or stage directions."
-        + (" Write Hindi in Devanagari." if lang["code"] == "hi-IN" else ""),
+        + (" Write Hindi in Devanagari and use the respectful आप." if lang["code"] == "hi-IN" else ""),
         f"Player: {player}\nThey said: {said}\nVerdict: {verdict}\nCorrect answer: {answer}")
     # The model must never announce a different answer from the one we scored.
     return line if photo["ask"] != "year" or answer in line else lang[verdict].format(answer=answer)
@@ -214,8 +216,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if content_type.startswith("text/plain"):
                     said = body.decode()
                 else:
-                    said = listen(body, content_type.split(";")[0], lang, player)
+                    said = listen(body, content_type.split(";")[0], lang)
                     lap("listen")
+                    if not said:
+                        return self.send_json({"said": ""})  # the player keeps their turn
                 verdict = judge(photo, said)
                 lap("judge")
                 # "next" and "next_lang" are only sent when another player can still steal.

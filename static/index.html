@@ -119,6 +119,7 @@ async function submit(body, type, since) {
   const { photo, turn, stealing } = current;
   $('status').textContent = 'Checking...';
   const result = await api('answer', { body, headers: { 'Content-Type': type } });
+  if (!result.said) throw new Error("Didn't catch that. Listen again, or type the answer.");
   const points = stealing ? Math.floor(result.points / 2) : result.points;
   current = result.steal ? { photo, turn: 1 - turn, stealing: true, ...playerAt(1 - turn) } : null;
   scores[turn] += points;
