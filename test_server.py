@@ -40,10 +40,13 @@ class Judge(unittest.TestCase):
             self.assertEqual(server.judge(goa, "goa"), "close")
             self.assertEqual(server.judge(goa, "Kerala"), "wrong")
 
-    def test_host_never_states_a_different_year(self):
-        with patch("server.chat", return_value="Nope, it was 2012!"):
-            line = server.reaction(YEAR, "Nani", "2010", "wrong", server.LANGUAGES["en"])
-        self.assertEqual(line, "No! The answer is 2018.")
+    def test_host_always_states_the_scored_result(self):
+        en = server.LANGUAGES["en"]
+        with patch("server.chat", return_value="What a memory!"):
+            self.assertEqual(server.reaction(YEAR, "Asha", "2018", "right", en),
+                             "That's right! The answer is 2018. What a memory!")
+        with patch("server.chat", return_value="It was 2012!"):
+            self.assertEqual(server.reaction(YEAR, "Asha", "2010", "wrong", en), "No! The answer is 2018.")
 
 
 class ImmichQuestions(unittest.TestCase):

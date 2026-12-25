@@ -15,7 +15,7 @@ echo 'SARVAM_API_KEY=your-key' > .env
 python3 server.py
 ```
 
-Open http://localhost:8000, connect your mic and ask a question. Without a key you can still play by typing answers.
+Open http://localhost:8000, connect your mic and start the quiz. Without a key you can still play by typing answers.
 
 ### Use your Immich photos
 

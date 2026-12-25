@@ -142,19 +142,31 @@ def judge(photo, said):
     return {0: "right", 1: "close"}.get(abs(year - photo["year"]), "wrong")
 
 
+MOODS = {
+    "right": "They got this one question right. Praise their memory, but the game goes on, so nobody has won yet",
+    "close": "They were very close, but not exact. Make them smile about how near they were",
+    "wrong": "Their guess was wrong. Make a light, kind joke about the guess itself",
+}
+
+
 def reaction(photo, player, said, verdict, lang):
+    """The result in fixed words, because the model sometimes gets it backwards, then a remark from the model."""
     answer = str(photo[photo["ask"]])
+    result = lang[verdict].format(answer=answer)
     if not api_key():
-        return lang[verdict].format(answer=answer)
-    line = chat(
-        f"You host a family quiz show. Reply with one short, playful spoken sentence in {lang['name']}, under 20 words. "
-        "Say whether they were right and give the correct answer. Be warm, as if to a grandparent: "
-        "never scold or tell them to try harder. No pet names. Say the answer was wrong, not the person. If the verdict is wrong, don't say they were close, almost or warm. "
-        "Use only the facts given and never invent family details. No emoji or stage directions."
-        + (" Write Hindi in Devanagari and use the respectful आप." if lang["code"] == "hi-IN" else ""),
-        f"Player: {player}\nThey said: {said}\nVerdict: {verdict}\nCorrect answer: {answer}")
-    # The model must never announce a different answer from the one we scored.
-    return line if photo["ask"] != "year" or answer in line else lang[verdict].format(answer=answer)
+        return result
+    remark = chat(
+        f"You are the witty host of a family quiz show, talking to {player}. The result has just been announced. "
+        f"{MOODS[verdict]}, in one spoken sentence in {lang['name']} of at most 12 words. "
+        "Do not repeat the result or the answer, and do not say whether they were right or wrong. No pet names, no scolding. "
+        "Never invent facts about the photo or the family. No emoji or stage directions."
+        + (" Write Hindi in Devanagari, use the respectful आप and avoid words that depend on their gender."
+           if lang["code"] == "hi-IN" else ""),
+        f"Question: {photo['ask']} of the photo\nThey said: {said}\nCorrect answer: {answer}")
+    # A remark that names some other year would confuse everyone.
+    if set(re.findall(r"\d{4}", remark)) - {answer, *re.findall(r"\d{4}", said)}:
+        return result
+    return f"{result} {remark}"
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -233,7 +245,8 @@ class Handler(SimpleHTTPRequestHandler):
                 audio = speak(text, lang) if api_key() else None
                 lap("speak")
                 self.send_json({"said": said, "verdict": verdict, "points": POINTS[verdict],
-                                "steal": steal, "text": text, "audio": audio, "times": times})
+                                "steal": steal, "text": text, "audio": audio, "times": times,
+                                "answer": None if steal else photo[photo["ask"]]})
             else:
                 self.send_json({"error": "not found"}, 404)
         except Exception as e:

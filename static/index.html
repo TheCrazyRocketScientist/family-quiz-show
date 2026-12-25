@@ -4,36 +4,121 @@
 <meta name="viewport" content="width=device-width">
 <title>Family Quiz Show</title>
 <style>
-  body { font: 18px system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 1100px; background: #14213d; color: #fff; }
-  button, input, select { font: inherit; padding: 8px 12px; }
-  #photo { display: block; width: 100%; height: 56vh; object-fit: contain; background: #000; }
-  #line { font-size: 32px; min-height: 80px; margin: 12px 0; }
-  #scores { display: flex; gap: 32px; font-size: 26px; }
-  #scores .turn { color: #fca311; }
-  #status { min-height: 28px; color: #fca311; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-  #credit, #log { font-size: 14px; color: #b8c0d4; white-space: pre-wrap; }
+  @font-face { font-family: "Baloo 2"; font-weight: 500 800; src: url(fonts/baloo2-devanagari.woff2) format("woff2");
+    unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A; }
+  @font-face { font-family: "Baloo 2"; font-weight: 500 800; src: url(fonts/baloo2-latin-ext.woff2) format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "Baloo 2"; font-weight: 500 800; src: url(fonts/baloo2-latin.woff2) format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+  :root { --page: #17302b; --page-dark: #0f221e; --print: #f6efdf; --ink: #1c2b27; --quiet: #a9bdb5; --pink: #ff7fa8; --yellow: #ffc145; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { font: 500 18px/1.35 "Baloo 2", system-ui, sans-serif; margin: 0; min-height: 100dvh; background: var(--page); color: var(--print); }
+  button, input, select { font: inherit; padding: 8px 16px; border-radius: 8px; border: 2px solid var(--quiet); background: transparent; color: inherit; }
+  option { color: #000; }
+  input::placeholder { color: var(--quiet); }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover:enabled { border-color: var(--print); }
+  button:disabled { opacity: .45; cursor: default; }
+  .main { background: var(--yellow); border-color: var(--yellow); color: var(--ink); font-weight: 700; }
+  :focus-visible { outline: 3px solid var(--print); outline-offset: 2px; }
+  a { color: inherit; }
+  #log { font: 13px/1.4 monospace; color: var(--quiet); white-space: pre-wrap; }
+
+  /* Before the game */
+  #setup { max-width: 760px; margin: 0 auto; padding: 5vh 24px 24px; }
+  h1 { font-size: clamp(44px, 8vw, 76px); font-weight: 800; line-height: 1; margin: 0 0 32px; }
+  h2 { font-size: 22px; font-weight: 700; margin: 28px 0 8px; }
+  #setup p { margin: 0 0 12px; color: var(--quiet); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  #players span { display: flex; gap: 8px; flex: 1 1 300px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--page-dark); border-left: 8px solid var(--player); }
+  #players input { flex: 1; width: 0; min-width: 0; font-weight: 700; }
+  .p0 { --player: var(--pink); }
+  .p1 { --player: var(--yellow); }
+  .on { border-color: var(--yellow); }
+  .meter { height: 10px; border-radius: 5px; background: var(--page-dark); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--yellow); transform: scaleX(0); transform-origin: left; }
+  #setup .meter { margin: 12px 0 28px; }
+  #start { font-size: 26px; padding: 10px 32px; }
+
+  /* During the game: fits one screen, so nothing is cut off when the tab is shared */
+  #game { height: 100dvh; padding: 16px 24px; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 12px; }
+  #frame { container-type: size; display: grid; place-items: center; }
+  #print { position: relative; display: grid; }
+  #photo { display: block; max-width: calc(100cqw - 16px); max-height: calc(100cqh - 16px); border: 10px solid var(--print); box-shadow: 0 6px 24px #0007; }
+  #print::after { content: ""; position: absolute; inset: -7px; pointer-events: none; /* the paper corners that hold a photo in an album */
+    background: linear-gradient(135deg, var(--page-dark) 50%, #0000 51%) 0 0, linear-gradient(225deg, var(--page-dark) 50%, #0000 51%) 100% 0,
+      linear-gradient(45deg, var(--page-dark) 50%, #0000 51%) 0 100%, linear-gradient(315deg, var(--page-dark) 50%, #0000 51%) 100% 100%;
+    background-size: 44px 44px; background-repeat: no-repeat; }
+  #answer { position: absolute; bottom: 28px; justify-self: center; max-width: 88%; padding: 2px 28px; border-radius: 8px; background: var(--print); color: var(--ink);
+    font-size: clamp(28px, 4.5vw, 60px); font-weight: 800; line-height: 1.25; text-align: center; box-shadow: 0 4px 16px #0008; animation: land .35s ease-out; }
+  @keyframes land { from { transform: translateY(24px) scale(1.15); opacity: 0; } }
+  #stage { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(0, 4fr) minmax(130px, 1fr); gap: 20px; align-items: center; min-height: 148px; }
+  #scores { display: contents; }
+  #scores > div { padding: 8px 12px; border-radius: 12px; background: var(--page-dark); border-top: 8px solid var(--player); text-align: center; order: 1; }
+  #scores > div:last-child { order: 3; }
+  #scores b { display: block; font-size: 52px; font-weight: 800; line-height: 1; }
+  #scores .name { font-size: 22px; font-weight: 700; overflow-wrap: anywhere; line-height: 1.2; }
+  #scores .turn { background: var(--player); color: var(--ink); }
+  #talk { order: 2; text-align: center; }
+  #line { font-size: clamp(24px, 3vw, 40px); font-weight: 700; line-height: 1.2; text-wrap: balance; }
+  #status { min-height: 28px; margin-top: 4px; font-size: 20px; color: var(--yellow); }
+  #talk .meter { width: 240px; margin: 4px auto 0; visibility: hidden; }
+  .listening #talk .meter { visibility: visible; }
+  #controls { justify-content: center; }
+  #typed { display: flex; gap: 8px; }
+  #text { width: 220px; }
+  #credit { color: var(--quiet); font-size: 14px; }
+  @media (max-width: 700px) {
+    #game { padding: 12px; }
+    #stage { grid-template-columns: 1fr 1fr; gap: 8px; }
+    #talk { order: 0; grid-column: 1 / -1; }
+    #scores b { font-size: 32px; }
+    #scores .name { font-size: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #answer { animation: none; } }
 </style>
-<div id="scores"></div>
-<img id="photo" alt="Quiz photo" hidden>
-<div id="credit"></div>
-<div id="line">Family Quiz Show</div>
-<div id="status"></div>
-<div class="row">
-  <button id="next">Ask a question</button>
-  <button id="again" disabled>Listen again</button>
-  <form id="typed"><input id="text" placeholder="or type an answer" autocomplete="off"> <button>Send</button></form>
-</div>
-<div class="row">
-  <button id="mic">Connect my mic</button>
-  <button id="call">Connect Meet call</button>
-  <a href="audio-test.html" style="color:inherit">Audio test</a>
-</div>
-<div class="row" id="players">
-  <span><input value="Paranjay" size="10"> <select><option value="hi">Hindi<option value="en">English</select></span>
-  <span><input value="Lokesh" size="10"> <select><option value="hi">Hindi<option value="en" selected>English</select></span>
-</div>
-<div id="log"></div>
+
+<main id="setup">
+  <h1>Family Quiz Show</h1>
+  <h2>Who's playing?</h2>
+  <p>The host speaks to each player in their own language.</p>
+  <div class="row" id="players">
+    <span class="p0"><input value="Paranjay" aria-label="First player"> <select aria-label="First player's language"><option value="hi">Hindi<option value="en">English</select></span>
+    <span class="p1"><input value="Lokesh" aria-label="Second player"> <select aria-label="Second player's language"><option value="hi">Hindi<option value="en" selected>English</select></span>
+  </div>
+  <h2>How will the host hear you?</h2>
+  <p>Use your mic if you're in the room. On Google Meet, connect the call too, then share this tab with its audio. No mic? You can type answers.</p>
+  <div class="row">
+    <button id="mic">Connect my mic</button>
+    <button id="call">Connect Meet call</button>
+    <a href="audio-test.html">Test the sound</a>
+  </div>
+  <div class="meter"><i></i></div>
+  <button id="start" class="main">Start the quiz</button>
+  <p id="notice" role="status"></p>
+  <div id="log"></div>
+</main>
+
+<main id="game" hidden>
+  <div id="frame"><div id="print"><img id="photo" alt="Quiz photo"><div id="answer" hidden></div></div></div>
+  <div id="stage">
+    <div id="scores"></div>
+    <div id="talk">
+      <div id="line" aria-live="polite"></div>
+      <div id="status" role="status"></div>
+      <div class="meter"><i></i></div>
+    </div>
+  </div>
+  <div class="row" id="controls">
+    <button id="next" class="main">Next question</button>
+    <button id="again" disabled>Listen again</button>
+    <form id="typed"><input id="text" placeholder="Type an answer" aria-label="Type an answer" autocomplete="off"> <button>Send</button></form>
+    <button id="back">Players and sound</button>
+    <small id="credit"></small>
+  </div>
+</main>
 <script src="audio.js"></script>
 <script>
 const SPEECH_LEVEL = 0.015, SILENCE_MS = 1200, WAIT_MS = 8000, MAX_MS = 20000; // Saaras takes up to 30 s
@@ -48,11 +133,24 @@ const playerAt = i => {
 
 function showScores() {
   $('scores').replaceChildren(...scores.map((points, i) => {
-    const el = document.createElement('span');
-    el.textContent = `${playerAt(i).player}: ${points}`;
-    el.className = current?.turn === i ? 'turn' : '';
+    const el = document.createElement('div'), score = document.createElement('b'), name = document.createElement('span');
+    score.textContent = points;
+    name.textContent = playerAt(i).player;
+    name.className = 'name';
+    el.className = `p${i}` + (current?.turn === i ? ' turn' : '');
+    el.append(score, name);
     return el;
   }));
+}
+
+function showLevel() {
+  const level = Math.min(1, loudness() * 6);
+  document.querySelectorAll('.meter i').forEach(bar => { bar.style.transform = `scaleX(${level})`; });
+  for (const [id, off, on] of [['mic', 'Connect my mic', 'My mic is connected'], ['call', 'Connect Meet call', 'Meet call is connected']]) {
+    $(id).classList.toggle('on', id in inputs);
+    $(id).textContent = id in inputs ? on : off;
+  }
+  requestAnimationFrame(showLevel);
 }
 
 function loudness() {
@@ -108,9 +206,11 @@ async function record() {
 }
 
 async function listen() {
-  if (!Object.keys(inputs).length) { $('status').textContent += ` ${current.player}, type your answer or connect a mic.`; return; }
+  if (!Object.keys(inputs).length) { $('status').textContent += ` ${current.player}: type your answer or connect a mic.`; return; }
   $('status').textContent = `Listening to ${current.player}...`;
+  document.body.classList.add('listening');
   const answer = await record();
+  document.body.classList.remove('listening');
   if (answer) await submit(answer.blob, answer.blob.type, answer.lastSpeech);
   else if (current) $('status').textContent = "Didn't hear anything. Listen again, or type the answer.";
 }
@@ -124,7 +224,9 @@ async function submit(body, type, since) {
   current = result.steal ? { photo, turn: 1 - turn, stealing: true, ...playerAt(1 - turn) } : null;
   scores[turn] += points;
   showScores();
-  $('status').textContent = `Heard: "${result.said}"  +${points}`;
+  $('status').textContent = `Heard: "${result.said}"` + (points ? `, +${points} points.` : ".");
+  $('answer').textContent = result.answer;
+  $('answer').hidden = !result.answer;
   log(`reply after ${((performance.now() - since) / 1000).toFixed(1)} s ${JSON.stringify(result.times)}`);
   await say(result);
   if (result.steal) await listen();
@@ -146,10 +248,10 @@ $('next').onclick = () => run(async () => {
   const { id: photo, credit } = photos[asked % photos.length], turn = asked % scores.length;
   current = { photo, turn, ...playerAt(turn) };
   showScores();
+  $('answer').hidden = true;
+  $('credit').textContent = credit === 'Immich' ? '' : 'Photo: ' + credit;
   $('photo').src = 'api/photo/' + photo;
-  $('photo').hidden = false;
-  $('credit').textContent = 'Photo: ' + credit;
-  $('status').textContent = '';
+  $('line').textContent = $('status').textContent = '';
   const question = await api('ask');
   asked++;
   await say(question);
@@ -175,11 +277,13 @@ for (const [id, connectInput] of [['mic', connectMic], ['call', connectCall]]) {
   };
 }
 
-$('players').oninput = showScores;
-showScores();
+const show = playing => { $('setup').hidden = playing; $('game').hidden = !playing; };
+$('start').onclick = () => { show(true); showScores(); if (!current) $('next').click(); };
+$('back').onclick = () => show(false);
+showLevel();
 fetch('/api/photos').then(r => r.json()).then(data => {
   photos = data.photos.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
-  if (!data.voice) $('status').textContent = 'Voice is off: add SARVAM_API_KEY to .env. Typed answers still work.';
+  if (!data.voice) $('notice').textContent = 'Voice is off: add SARVAM_API_KEY to .env. Typed answers still work.';
 });
 </script>
 </html>
