@@ -112,9 +112,12 @@ class Book(unittest.TestCase):
 
     def test_the_host_knows_whose_story_it_is(self):
         self.assertEqual(server.story({"said": ["I fell."]}), "I fell.")
-        memories.set_teller(" Asha ")
+        memories.set_teller(" Asha ", "her")
         self.assertEqual(server.story({"said": ["I fell."]}), "Asha says: I fell.")
-        self.assertIn("Asha's mom", server.outsider())
+        self.assertIn("Asha spilled juice on her dad", server.outsider())
+        for line, clumsy in [("Asha spilled juice on her dad!", False), ("Asha spilled juice on Asha's dad!", True), ("Asha rode with Mom", True),
+                             ("Asha rode with her mom and dad", False)]:
+            self.assertEqual(server.clumsy(line), clumsy, line)
 
     def test_photo_ids_cannot_reach_other_files(self):
         with self.assertRaises(ValueError):

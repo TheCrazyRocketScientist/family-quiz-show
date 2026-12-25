@@ -24,14 +24,16 @@ def save(book):
 
 
 def teller():
-    """Whose words the stories are in: the I in "I spilled the juice"."""
-    file = FAMILY / "teller.txt"
-    return file.read_text().strip() if file.exists() else ""
+    """Whose words the stories are in, the I in "I spilled the juice", and whether to say his, her or their."""
+    file = FAMILY / "teller.json"
+    return json.loads(file.read_text()) if file.exists() else {"name": "", "their": "their"}
 
 
-def set_teller(name):
+def set_teller(name, their="their"):
+    if their not in ("his", "her", "their"):
+        raise ValueError("Pick his, her or their.")
     FAMILY.mkdir(mode=0o700, exist_ok=True)
-    (FAMILY / "teller.txt").write_text(name.strip()[:40])
+    (FAMILY / "teller.json").write_text(json.dumps({"name": name.strip()[:40], "their": their}, ensure_ascii=False))
 
 
 def playable():

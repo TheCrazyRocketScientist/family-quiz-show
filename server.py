@@ -137,10 +137,12 @@ def as_json(system, user, name, schema):
 
 def notes(memory):
     """What goes in the memory book, from what the game master said about a photo."""
-    return as_json("The user describes a family photo. Return:\n"
-                   "facts: everything they said, as short standalone English sentences with names. Add nothing they did not say. "
-                   "" + outsider() + "\n"
-                   "people: the names of the people they actually mentioned, in English letters. Nobody else.",
+    name, their = memories.teller().values()
+    return as_json("Someone describes a family photo. Return:\n"
+                   "facts: what they said, split into short standalone English sentences with names. Add nothing: never list a person, "
+                   "place or feeling they did not mention. Keep their own word for a relative, so नानी stays Nani, not grandma. "
+                   + (f"Write I and me as {name}, and my as {their}. " if name else "Write I and we as the family. ") +
+                   "\npeople: the names of the people they actually mentioned, in English letters. Nobody else.",
                    story(memory), "notes", NOTES)
 
 
@@ -150,14 +152,23 @@ RESPECT = ("Real family members, including elders, are listening. Be warm and re
 
 def outsider():
     """Keeps the host from talking as if it were in the family."""
-    name = memories.teller()
-    return ((f"{name} told these stories, so I and me in them mean {name}, and Mom and Dad mean {name}'s mom and dad. " if name else
+    name, their = memories.teller().values()
+    return ((f"{name} told these stories, so I and me in them mean {name}. Name {name} once, then say {their}: \"I spilled juice on Dad\" "
+             f"becomes \"{name} spilled juice on {their} dad\". Always say {their} mom and {their} dad, never just Mom or Dad "
+             "(in Hindi: उनकी मम्मी, उनके पापा). " if name else
              "In these stories, I and we mean the family. ")
             + "You are an outsider who was never there, so never say I, we or our. ")
 
 
+def clumsy(line):
+    """Repeats the storyteller's name, or says Mom or Dad as if they were the host's own."""
+    name = memories.teller()["name"]
+    return bool(name and line.lower().count(name.lower()) > 1
+                or re.search(r"(?<!his )(?<!her )(?<!their )(?<!your )(?<!'s )(?<!and )\b(mom|dad|mummy|papa)\b", line, re.I))
+
+
 def story(memory):
-    name = memories.teller()
+    name = memories.teller()["name"]
     return (f"{name} says: " if name else "") + " ".join(memory["said"])
 
 
@@ -216,6 +227,8 @@ def sound(memory, question, other_than):
     if re.search("[\u0900-\u097f]", question["en"]["q"] + "".join(question["en"]["options"])) or not same_relatives(question):
         return False
     if any(FIRST_PERSON.search(text) for lang in ("en", "hi") for text in [question[lang]["q"], *question[lang]["options"]]):
+        return False
+    if clumsy(question["en"]["q"]):
         return False
     if any(re.match("(इन|द|एट|ए) ", option) for option in question["hi"]["options"]):  # "in", "the" and "at", only spelled out
         return False
@@ -328,7 +341,7 @@ def remark(memory, player, option, right, lang):
         f"You host a family quiz show. {player} just {'got a question right' if right else 'guessed wrong'}. Say one short, warm, "
         f"{'delighted' if right else 'gently teasing'} sentence to {player} in {lang['name']}, at most 18 words, that mentions one thing "
         "from what happened. Only use what is given. Don't say whether the answer was right. No emoji. " + outsider() + RESPECT
-        + (f"{player} is the storyteller, so call them you. " if player == memories.teller() else "")
+        + (f"{player} is the storyteller, so say you and your dad, not his or her. " if player == memories.teller()["name"] else "")
         + ("Write everything in Devanagari, names too, and use आप." if lang["code"] == "hi-IN" else ""))
     told = json.dumps({"what happened": facts, "they answered": option}, ensure_ascii=False)
     for _ in range(2):  # then rather no joke than a bad one
@@ -342,13 +355,13 @@ def clean(line, lang):
     """One short sentence, all in one language, from someone outside the family."""
     other = "[A-Za-z]" if lang["code"] == "hi-IN" else "[\u0900-\u097f]"
     return (len(line.split()) <= 26 and len(re.findall(r"[.!?।]+(?=\s|$)", line)) <= 2
-            and not re.search(other, line) and not FIRST_PERSON.search(line))
+            and not re.search(other, line) and not FIRST_PERSON.search(line) and not clumsy(line))
 
 
 def honest(line, facts):
     """Whether the host stuck to what the family told us. Made-up family stories are worse than no story."""
     invented = sarvam("/v2/systemone", json={
-        "model": "sarvam-prism", "state": {"known facts": facts, "I and my in the facts means": memories.teller() or "someone in the family",
+        "model": "sarvam-prism", "state": {"known facts": facts, "I and my in the facts means": memories.teller()["name"] or "someone in the family",
                                            "host said": line},
         "questions": {"invented": {"type": "noul", "instructions":
                                    "Does the host claim something about the family, a person or the photo that is not in the known facts?",
@@ -467,7 +480,7 @@ class Handler(SimpleHTTPRequestHandler):
         return memories.set_hide(parts[0], json.loads(body))
 
     def post_teller(self, parts, query, body):
-        memories.set_teller(body.decode())
+        memories.set_teller(**json.loads(body))
         return {}
 
     def post_tell(self, parts, query, body):
