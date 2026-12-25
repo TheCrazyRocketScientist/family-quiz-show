@@ -14,44 +14,74 @@
   #setup .meter { margin: 12px 0 24px; }
   #start { font-size: 26px; padding: 10px 32px; }
 
+  :root { --page: #070629; --page-dark: #0d0b45; --print: #fff; --ink: #150a00; --quiet: #aeb4e6; --yellow: #ffb52e; --pink: #ffb52e; --rim: #c9b8ff; --deep: #10106b; }
+  body { background: /* stage lights */
+      conic-gradient(from 160deg at 18% -12%, #0000 0 8deg, #5b4bff40 14deg, #0000 22deg 360deg),
+      conic-gradient(from 178deg at 82% -12%, #0000 0 0deg, #5b4bff40 8deg, #0000 16deg 360deg),
+      radial-gradient(90% 70% at 50% 38%, #3a22b8 0%, #1b1180 38%, #070629 100%) fixed var(--page); }
+
   /* Fits one screen, so nothing is cut off when the tab is shared */
-  #game { height: 100dvh; padding: 14px 24px; display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; gap: 10px 20px; }
+  #game { height: 100dvh; overflow: hidden; padding: 12px 24px; display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; gap: 8px 20px; }
   #frame { container-type: size; display: grid; place-items: center; }
-  .print img { max-width: calc(100cqw - 8px); max-height: calc(100cqh - 8px); }
-  .print img.photo { box-shadow: 0 6px 24px #0007; }
-  #ladder { list-style: none; margin: 0; padding: 0; align-self: center; font-weight: 600; font-size: clamp(14px, 2.4vh, 20px); min-width: 150px; }
-  #ladder li { padding: 1px 14px; border-radius: 6px; color: var(--quiet); text-align: right; }
-  #ladder .safe { color: var(--print); }
-  #ladder .won { color: var(--yellow); }
-  #ladder .now { background: var(--yellow); color: var(--ink); font-weight: 800; }
-  #talk { grid-column: 1 / -1; text-align: center; }
-  #seat { font-size: 18px; font-weight: 700; color: var(--pink); }
-  #line { font-size: clamp(22px, 2.7vw, 38px); font-weight: 700; line-height: 1.15; text-wrap: balance; min-height: 1.15em; }
-  #options { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; }
-  #options button { font-size: clamp(18px, 2vw, 28px); line-height: 1.15; min-height: 52px; text-align: left; border-radius: 999px; background: var(--page-dark); padding: 6px 28px; }
-  #options b { color: var(--yellow); margin-right: 12px; }
-  #options .pick { background: var(--yellow); border-color: var(--yellow); color: var(--ink); }
-  #options .pick b { color: inherit; }
-  #options .right { background: #7ddc8c; border-color: #7ddc8c; color: var(--ink); }
-  #options .right b { color: inherit; }
-  #options .gone { visibility: hidden; }
-  #bar { grid-column: 1 / -1; justify-content: center; }
-  #status { flex-basis: 100%; min-height: 26px; text-align: center; color: var(--quiet); }
-  .listening #status { color: var(--pink); font-weight: 700; }
+  .print img { max-width: calc(100cqw - 8px); max-height: calc(100cqh - 8px); border: 3px solid var(--rim); }
+  .print img.photo { box-shadow: 0 0 60px #7a63ff99; }
+
+  #side { align-self: center; display: grid; gap: 10px; min-width: 190px; }
+  #lifelines { display: flex; gap: 8px; justify-content: center; }
+  #lifelines button { border-radius: 50%; width: 88px; height: 56px; padding: 0; line-height: 1.05; font-size: 17px; font-weight: 700; border-color: var(--rim); background: radial-gradient(#3b35c9, var(--deep)); }
+  #lifelines .used { opacity: .55; background: linear-gradient(to top right, #0000 48%, #ff5252 48% 52%, #0000 52%), linear-gradient(to bottom right, #0000 48%, #ff5252 48% 52%, #0000 52%), var(--deep); }
+  #ladder { list-style: none; margin: 0; padding: 8px; font-weight: 700; font-size: clamp(14px, 2.5vh, 22px); line-height: 1.3; background: #0a0940cc; border: 2px solid #5a4fd0; border-radius: 10px; }
+  #ladder li { display: flex; justify-content: space-between; gap: 20px; padding: 0 12px; color: var(--yellow); }
+  #ladder .safe { color: #fff; }
+  #ladder .won { opacity: .55; }
+  #ladder .now { background: linear-gradient(#ffc34d, #ff8a00); color: var(--ink); border-radius: 5px; opacity: 1; }
+
+  /* The pointed bars, joined by a line that runs off both edges of the screen */
+  .bar { --tip: 26px; position: relative; isolation: isolate; border: 0; border-radius: 0; background: var(--rim); color: #fff;
+    clip-path: polygon(0 50%, var(--tip) 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, var(--tip) 100%); }
+  .bar::before { content: ""; position: absolute; inset: 3px; z-index: -1; clip-path: inherit; background: var(--fill, linear-gradient(#26249c, #0a0a4a 45%, #0a0a4a 55%, #1c1a80)); }
+  #talk, #options { grid-column: 1 / -1; margin: 0 -24px; padding: 0 24px; background: linear-gradient(var(--rim), var(--rim)) 0 50% / 100% 2px no-repeat; }
+  #line { min-height: 68px; padding: 8px 56px; display: grid; place-items: center; text-align: center; font-size: clamp(21px, 2.5vw, 38px); font-weight: 700; line-height: 1.15; text-wrap: balance; }
+  #options { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; column-gap: 28px;
+    background: linear-gradient(var(--rim), var(--rim)) 0 25% / 100% 2px no-repeat, linear-gradient(var(--rim), var(--rim)) 0 75% / 100% 2px no-repeat; }
+  #options button { margin: 4px 0; min-height: 52px; padding: 6px 48px; text-align: left; font-size: clamp(18px, 2vw, 30px); font-weight: 700; line-height: 1.15; }
+  #options button:hover:enabled, #options button:focus-visible { background: #fff; }
+  #options button:disabled { opacity: 1; }
+  #options b { color: var(--yellow); margin-right: 14px; }
+  #options .pick, #options .right { color: var(--ink); }
+  #options .pick b, #options .right b { color: inherit; }
+  #options .pick { --fill: linear-gradient(#ffc34d, #ff8a00); }
+  #options .right { --fill: linear-gradient(#7dff8e, #17b63c); animation: flash .35s 4 alternate; }
+  #options .wrong { --fill: linear-gradient(#ff7b7b, #c81e1e); color: #fff; }
+  #options .gone { color: transparent; }
+  #options .gone b { color: transparent; }
+  @keyframes flash { to { filter: brightness(1.6); } }
+
+  #bar { grid-column: 1 / -1; justify-content: center; gap: 4px 10px; }
+  #said { flex-basis: 100%; min-height: 1.25em; text-align: center; font-size: clamp(18px, 1.7vw, 26px); line-height: 1.25; font-weight: 600; text-wrap: balance; }
+  #status { flex-basis: 100%; min-height: 24px; text-align: center; font-size: 16px; color: var(--quiet); }
+  .listening #status { color: var(--yellow); font-weight: 700; }
+  #bar button, #bar input { padding: 3px 14px; font-size: 16px; border-color: #5a4fd0; }
   #bar .meter { width: 120px; visibility: hidden; }
   .listening #bar .meter { visibility: visible; }
-  #text { width: 170px; }
+  #text { width: 160px; }
   #credit { color: var(--quiet); font-size: 13px; }
-  .used { text-decoration: line-through; }
+  .locked #frame, .locked #side { filter: brightness(.45); transition: filter .4s; }
   @media (max-width: 700px) {
-    #game { padding: 10px; gap: 8px; }
-    #ladder { min-width: 0; font-size: 12px; }
-    #ladder li { padding: 0 6px; }
-    #options { gap: 6px; }
-    #options button { padding: 4px 14px; font-size: 16px; }
-    #bar { gap: 6px; }
-    #bar button { padding: 4px 10px; }
+    #game { padding: 8px 10px; }
+    #talk, #options { margin: 0 -10px; padding: 0 10px; }
+    #side { min-width: 0; }
+    #lifelines { flex-direction: column; align-items: center; }
+    #lifelines button { width: 72px; height: 44px; font-size: 14px; }
+    #ladder { font-size: 12px; padding: 4px; }
+    #ladder li { padding: 0 4px; gap: 6px; }
+    #options { column-gap: 6px; }
+    .bar { --tip: 14px; }
+    #line { padding: 8px 24px; }
+    #options button { padding: 4px 18px; font-size: 16px; }
+    #options b { margin-right: 6px; }
   }
+  @media (prefers-reduced-motion: reduce) { #options .right { animation: none; } .locked #frame, .locked #side { transition: none; } }
 </style>
 
 <main id="setup">
@@ -80,13 +110,15 @@
 
 <main id="game" hidden>
   <div id="frame"><div class="print"><img class="photo" alt="Quiz photo"><img class="mark" alt="" hidden></div></div>
-  <ol id="ladder"></ol>
-  <div id="talk"><div id="seat"></div><div id="line" aria-live="polite"></div></div>
+  <div id="side">
+    <div id="lifelines"><button id="fifty">50:50</button><button id="family">Ask the family</button></div>
+    <ol id="ladder"></ol>
+  </div>
+  <div id="talk"><div id="line" class="bar"></div></div>
   <div id="options"></div>
   <div class="row" id="bar">
+    <div id="said" aria-live="polite"></div>
     <div id="status" role="status"></div>
-    <button id="fifty">50:50</button>
-    <button id="family">Ask the family</button>
     <button id="again">Listen again</button>
     <form id="typed"><input id="text" placeholder="Type an answer" aria-label="Type an answer" autocomplete="off"></form>
     <button id="pause">Pause</button>
@@ -124,6 +156,8 @@ function act(action) {
   const mine = ++turn;
   if (listening) listening.cancelled = true;
   playing?.pause();
+  hush();
+  document.body.classList.remove('locked');
   const step = async promise => {
     const result = await promise;
     if (mine !== turn) throw CANCELLED;
@@ -138,7 +172,7 @@ function call(path, extra = {}, options = {}) {
 }
 
 async function say(step, { text, audio }) {
-  $('line').textContent = text;
+  $('said').textContent = text;
   if (!audio) return;
   playing = new Audio('data:audio/mpeg;base64,' + audio);
   const ended = new Promise((resolve, reject) => { playing.onended = resolve; playing.onerror = () => reject(new Error('Could not play the host.')); });
@@ -149,7 +183,7 @@ async function say(step, { text, audio }) {
 function draw() {
   $('ladder').replaceChildren(...rungs.map((rung, i) => {
     const li = document.createElement('li');
-    li.textContent = rung;
+    li.append(Object.assign(document.createElement('span'), { textContent: i + 1 }), rung);
     li.className = (i < won ? 'won' : (i + 1) % SAFE ? '' : 'safe') + (i === (q.done ? won - 1 : won) ? ' now' : '');
     return li;
   }).reverse());
@@ -157,17 +191,43 @@ function draw() {
     const button = document.createElement('button'), b = document.createElement('b');
     b.textContent = letter;
     button.append(b, option);
-    button.className = q.gone.includes(letter) ? 'gone' : letter === q.answer ? 'right' : letter === q.pick ? 'pick' : '';
+    button.className = 'bar ' + (q.gone.includes(letter) ? 'gone' : letter === q.answer ? 'right' : letter === q.pick ? (q.done ? 'wrong' : 'pick') : '');
+    button.disabled = q.gone.includes(letter);
     button.onclick = () => { if (!q.done) act(step => choose(step, letter)); };
     return button;
   }));
-  $('seat').textContent = `${q.player} is in the hot seat`;
+  $('line').textContent = q.text || '';
   for (const life of ['fifty', 'family']) {
     $(life).classList.toggle('used', !!used[life]);
     $(life).disabled = used[life] || q.done;
   }
   $('again').disabled = q.done;
   tellMaster();
+}
+
+// Our own sounds, made here. They only play while the host isn't listening.
+let sounds = null;
+function hush() { sounds?.gain.setTargetAtTime(0, ctx.currentTime, 0.05); sounds = null; }
+function note(frequency, start, length, volume = 0.12, type = 'triangle') {
+  if (!sounds) { sounds = ctx.createGain(); sounds.connect(ctx.destination); }
+  const tone = ctx.createOscillator(), level = ctx.createGain(), at = ctx.currentTime + start;
+  tone.type = type;
+  tone.frequency.value = frequency;
+  level.gain.setValueAtTime(0, at);
+  level.gain.linearRampToValueAtTime(volume, at + 0.02);
+  level.gain.exponentialRampToValueAtTime(0.001, at + length);
+  tone.connect(level).connect(sounds);
+  tone.start(at);
+  tone.stop(at + length);
+}
+function suspense(seconds) {
+  hush();
+  note(55, 0, 1.2, 0.3, 'sine');
+  for (let t = 0; t < seconds; t += 0.5) { note(73.4, t, 0.45, 0.2, 'sine'); note(t % 1 ? 220 : 233, t, 0.3, 0.04); }
+}
+function sting(right) {
+  hush();
+  (right ? [392, 523, 659, 784] : [311, 294, 277, 196]).forEach((f, i) => note(f, i * (right ? 0.11 : 0.2), 0.9, 0.12));
 }
 
 async function ask(step) {
@@ -180,7 +240,7 @@ async function ask(step) {
   mark.hidden = !photo.mark;
   if (photo.mark) mark.src = `api/mark/${photo.id}?${game}`;
   $('credit').textContent = photo.credit && 'Photo: ' + photo.credit;
-  $('line').textContent = '';
+  $('said').textContent = '';
   status('');
   draw();
   const question = await step(call('ask', { amount: rungs[won] }));
@@ -189,7 +249,6 @@ async function ask(step) {
   q.asked = question;
   draw();
   await say(step, question);
-  $('line').textContent = q.text;
   await hear(step);
 }
 
@@ -232,11 +291,15 @@ async function choose(step, letter) {
 async function lock(step, accept) {
   q.stage = 'locked';
   status('Locked!');
-  const [result] = await step(Promise.all([call('lock', { pick: q.pick || '', ...(accept && { accept: 1 }) }), sleep(accept ? 0 : 1500)]));
+  document.body.classList.add('locked');
+  suspense(3);
+  const [result] = await step(Promise.all([call('lock', { pick: q.pick || '', ...(accept && { accept: 1 }) }), sleep(accept ? 0 : 3000)]));
+  document.body.classList.remove('locked');
   q.done = true;
   q.answer = result.answer;
   won = result.right ? q.before + 1 : Math.floor(q.before / SAFE) * SAFE;
   draw();
+  sting(result.right);
   status(result.right ? `The family is on ${amount(won)}.` : `The family drops to ${amount(won)}.`);
   await say(step, result);
   await step(sleep(3000));
@@ -267,7 +330,7 @@ async function family(step) {
 }
 
 async function finish(step) {
-  q = { ...q, options: {}, pick: null, done: true };
+  q = { ...q, options: {}, pick: null, done: true, text: amount(won) };
   draw();
   status('Press Next question to play again.');
   await line(step, 'end', { amount: amount(won) });
