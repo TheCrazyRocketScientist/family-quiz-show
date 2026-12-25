@@ -1,6 +1,118 @@
 [
-  {"file": "varanasi.jpg", "ask": "place", "place": "Varanasi", "year": 2014, "credit": "Rickard Törnblad, CC BY-SA 4.0"},
-  {"file": "mysore.jpg", "ask": "year", "place": "Mysore", "year": 2018, "credit": "Pinakpani, CC BY-SA 4.0"},
-  {"file": "hampi.jpg", "ask": "place", "place": "Hampi", "year": 2016, "credit": "Ajayreddykalavalli, CC BY-SA 4.0"},
-  {"file": "marina.jpg", "ask": "year", "place": "Marina Beach, Chennai", "year": 2011, "credit": "B Balaji, CC BY-SA 2.0"}
+ {
+  "id": "varanasi",
+  "credit": "Rickard Törnblad, CC BY-SA 4.0",
+  "said": [],
+  "facts": [
+   "This is Varanasi in 2014."
+  ],
+  "question": {
+   "en": {
+    "q": "Which city is this?",
+    "options": [
+     "Varanasi",
+     "Haridwar",
+     "Prayagraj",
+     "Ujjain"
+    ]
+   },
+   "hi": {
+    "q": "यह कौन सा शहर है?",
+    "options": [
+     "वाराणसी",
+     "हरिद्वार",
+     "प्रयागराज",
+     "उज्जैन"
+    ]
+   }
+  },
+  "mark": false
+ },
+ {
+  "id": "mysore",
+  "credit": "Pinakpani, CC BY-SA 4.0",
+  "said": [],
+  "facts": [
+   "This is Mysore Palace in 2018."
+  ],
+  "question": {
+   "en": {
+    "q": "Which palace is lit up here?",
+    "options": [
+     "Mysore Palace",
+     "Bangalore Palace",
+     "City Palace, Jaipur",
+     "Falaknuma Palace"
+    ]
+   },
+   "hi": {
+    "q": "रोशनी से जगमगाता यह कौन सा महल है?",
+    "options": [
+     "मैसूर पैलेस",
+     "बैंगलोर पैलेस",
+     "सिटी पैलेस, जयपुर",
+     "फलकनुमा पैलेस"
+    ]
+   }
+  },
+  "mark": false
+ },
+ {
+  "id": "hampi",
+  "credit": "Ajayreddykalavalli, CC BY-SA 4.0",
+  "said": [],
+  "facts": [
+   "This is the stone chariot at Hampi in 2016."
+  ],
+  "question": {
+   "en": {
+    "q": "Where is this stone chariot?",
+    "options": [
+     "Hampi",
+     "Konark",
+     "Khajuraho",
+     "Mahabalipuram"
+    ]
+   },
+   "hi": {
+    "q": "पत्थर का यह रथ कहाँ है?",
+    "options": [
+     "हम्पी",
+     "कोणार्क",
+     "खजुराहो",
+     "महाबलीपुरम"
+    ]
+   }
+  },
+  "mark": false
+ },
+ {
+  "id": "marina",
+  "credit": "B Balaji, CC BY-SA 2.0",
+  "said": [],
+  "facts": [
+   "This is Marina Beach in Chennai in 2011."
+  ],
+  "question": {
+   "en": {
+    "q": "Which beach is this?",
+    "options": [
+     "Marina Beach",
+     "Juhu Beach",
+     "Kovalam Beach",
+     "Puri Beach"
+    ]
+   },
+   "hi": {
+    "q": "यह कौन सा समुद्र तट है?",
+    "options": [
+     "मरीना बीच",
+     "जुहू बीच",
+     "कोवलम बीच",
+     "पुरी बीच"
+    ]
+   }
+  },
+  "mark": false
+ }
 ]

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Game master</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 24px; max-width: 1240px; margin: 0 auto; }
+  h1 { font-size: 44px; font-weight: 800; line-height: 1; margin: 0 0 8px; }
+  h2 { font-size: 26px; font-weight: 700; margin: 36px 0 8px; }
+  p { margin: 0 0 12px; max-width: 70ch; }
+  .quiet { color: var(--quiet); }
+  textarea { font: inherit; width: 100%; padding: 8px 16px; border-radius: 8px; border: 2px solid var(--quiet); background: transparent; color: inherit; resize: vertical; }
+  textarea::placeholder { color: var(--quiet); }
+  #live, .memory { background: var(--page-dark); border-radius: 12px; padding: 20px; }
+  #live { margin: 20px 0; border: 2px solid var(--yellow); }
+  #live h2 { margin: 0 0 4px; }
+  #live form, #askbook { display: flex; gap: 8px; margin-top: 12px; max-width: 720px; }
+  form input { flex: 1; min-width: 0; }
+  #tray { margin-top: 12px; }
+  #tray button { padding: 0; border-width: 3px; overflow: hidden; }
+  #tray img { display: block; height: 130px; }
+  .memory { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; margin-bottom: 20px; align-items: start; }
+  .memory .print { cursor: crosshair; justify-self: start; }
+  .memory .print img { max-width: 100%; max-height: 460px; }
+  .memory .row { margin: 8px 0; }
+  .memory h3 { margin: 16px 0 4px; font-size: 18px; }
+  .memory ul { margin: 0; padding-left: 20px; }
+  fieldset { border: 0; padding: 0; margin: 8px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
+  fieldset input { min-width: 0; width: 100%; padding: 4px 12px; }
+  fieldset .q { grid-column: 1 / -1; font-weight: 700; }
+  fieldset .right { border-color: #7ddc8c; }
+  .note { min-height: 26px; color: var(--yellow); }
+  .recording { background: var(--pink); border-color: var(--pink); color: var(--ink); }
+  @media (max-width: 800px) { .memory { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<h1>Game master</h1>
+<p>Only you should see this page: it has the answers. Share <a href="./" target="stage">the stage</a> with your family instead.</p>
+
+<section id="live" hidden>
+  <h2>On stage now</h2>
+  <p><b id="who"></b> <span id="question"></span><br>Answer: <b id="answer"></b><br><span id="now" class="quiet"></span></p>
+  <div class="row">
+    <button data-cmd="accept">Accept their answer</button>
+    <button data-cmd="skip">Skip to next</button>
+    <button data-cmd="pause">Pause the host</button>
+    <button data-cmd="again">Listen again</button>
+  </div>
+  <form id="tell"><input placeholder="Tell the host what to say, like: give a small hint" aria-label="Tell the host what to say"><button>Tell the host</button></form>
+</section>
+
+<h2>Add photos</h2>
+<p class="quiet">Photos stay on this computer, and are saved without their location or camera details. What you say, and the text made from it, goes to Sarvam.</p>
+<div class="row">
+  <button id="choose" class="main">Choose photos</button>
+  <input id="files" type="file" accept="image/*" multiple hidden>
+  <button id="immich" hidden>Show 12 from Immich</button>
+  <button id="mic">Connect my mic</button>
+</div>
+<div id="tray" class="row"></div>
+<div id="note" class="note" role="status"></div>
+
+<h2>Memory book</h2>
+<p class="quiet">Tell the story behind each photo, in any language. It becomes a question now, and the host remembers it for later games.</p>
+<form id="askbook"><input placeholder="Ask the book, like: who burned the kheer?" aria-label="Ask the memory book"><button>Ask</button></form>
+<p id="reply" class="note" role="status"></p>
+<div id="book"></div>
+<div id="log" hidden></div>
+
+<template id="card">
+  <article class="memory">
+    <div>
+      <div class="print"><img class="photo" alt="Family photo"><img class="mark" alt="" hidden></div>
+      <div class="row"><span class="quiet hint">Tap a person or thing to spotlight it.</span> <button class="clear" hidden>Remove spotlight</button></div>
+    </div>
+    <div>
+      <textarea rows="2" placeholder="What's the story? Or say the question you want asked." aria-label="The story behind this photo"></textarea>
+      <div class="row"><button class="talk main">Tell the story</button> <button class="send">Save what I typed</button></div>
+      <div class="note" role="status"></div>
+      <div class="made" hidden>
+        <h3>The host will ask</h3>
+        <div class="questions"></div>
+        <div class="row"><button class="save">Save changes</button> <button class="fresh">Make a different question</button></div>
+        <h3>In the memory book</h3>
+        <ul class="facts"></ul>
+      </div>
+      <div class="row"><button class="remove">Delete this photo</button></div>
+    </div>
+  </article>
+</template>
+
+<script src="audio.js"></script>
+<script>
+const stage = new BroadcastChannel('quiz');
+const TEXT = { headers: { 'Content-Type': 'text/plain' } };
+const post = (path, body, options) => api(path, { method: 'POST', body, ...options });
+
+// Shows what's happening while a button's work runs, and any error after.
+async function busy(note, text, work) {
+  note.textContent = text;
+  try { note.textContent = (await work()) || ''; } catch (e) { note.textContent = e.message; }
+}
+
+async function toJpeg(blob) {
+  const image = await createImageBitmap(blob).catch(() => { throw new Error("This browser can't open that photo. Try a JPEG or PNG."); });
+  const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+  const canvas = new OffscreenCanvas(Math.round(image.width * scale), Math.round(image.height * scale));
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 }); // redrawing it drops location and camera details
+}
+
+async function addPhoto(blob) {
+  $('book').prepend(card(await post('photo', await toJpeg(blob))));
+}
+
+let segmenter;
+async function loadSegmenter() {
+  const { FilesetResolver, InteractiveSegmenter } = await import('./vendor/vision_bundle.mjs');
+  return InteractiveSegmenter.createFromOptions(await FilesetResolver.forVisionTasks('vendor'),
+    { baseOptions: { modelAssetPath: 'vendor/magic_touch.tflite' }, outputCategoryMask: false, outputConfidenceMasks: true });
+}
+
+// Cuts out whatever was tapped, in this browser, and darkens the rest.
+async function spotlight(image, x, y) {
+  const result = (await (segmenter ??= loadSegmenter())).segment(image, { keypoint: { x, y } });
+  const mask = result.confidenceMasks[0], inside = mask.getAsFloat32Array();
+  const shade = new ImageData(mask.width, mask.height);
+  inside.forEach((sure, i) => shade.data.set([8, 16, 14, 190 * (1 - Math.min(1, sure * 1.3))], i * 4));
+  const canvas = new OffscreenCanvas(mask.width, mask.height);
+  result.close();
+  canvas.getContext('2d').putImageData(shade, 0, 0);
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
+function card(memory) {
+  const el = $('card').content.firstElementChild.cloneNode(true), get = s => el.querySelector(s);
+  const note = get('.note'), photo = get('.photo'), story = get('textarea');
+  const field = (value, className, label) => {
+    const input = document.createElement('input');
+    Object.assign(input, { value, className });
+    input.setAttribute('aria-label', label);
+    return input;
+  };
+  const show = m => {
+    memory = m;
+    get('.mark').hidden = get('.clear').hidden = !m.mark;
+    if (m.mark) get('.mark').src = `api/mark/${m.id}?${Date.now()}`;
+    get('.made').hidden = !m.question;
+    get('.facts').replaceChildren(...m.facts.map(fact => Object.assign(document.createElement('li'), { textContent: fact })));
+    get('.questions').replaceChildren(...(m.question ? ['en', 'hi'] : []).map(lang => {
+      const set = document.createElement('fieldset');
+      set.dataset.lang = lang;
+      set.append(field(m.question[lang].q, 'q', 'Question'),
+        ...m.question[lang].options.map((option, i) => field(option, i ? '' : 'right', i ? 'Wrong answer' : 'Right answer')));
+      return set;
+    }));
+  };
+  const tell = (body, options) => busy(note, 'Writing it down and making a question...', async () => {
+    show(await post('tell/' + memory.id, body, options));
+    story.value = '';
+    return 'Saved. The green answer is the right one. Check it before you play.';
+  });
+
+  photo.src = 'api/photo/' + memory.id;
+  get('.print').onclick = e => busy(note, 'Finding it...', async () => {
+    const box = photo.getBoundingClientRect(), edge = photo.clientLeft;
+    const x = (e.clientX - box.left - edge) / (box.width - 2 * edge), y = (e.clientY - box.top - edge) / (box.height - 2 * edge);
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    show(await post('mark/' + memory.id, await spotlight(photo, x, y)));
+    return 'Everyone will see this part lit up. Tap somewhere else to move it.';
+  });
+  get('.clear').onclick = () => busy(note, '', async () => show(await post('mark/' + memory.id, '')));
+  get('.talk').onclick = async () => {
+    if (listening) { listening.finished = true; return; }
+    const button = get('.talk');
+    await busy(note, "Listening. Press the button again when you're done.", async () => {
+      await ctx.resume();
+      if (!inputs.mic) await connectMic();
+      button.textContent = 'Done talking';
+      button.classList.add('recording');
+      const audio = await record({ silence: 4000, wait: 10000, max: 28000 });
+      if (!audio) return "Didn't hear anything. Try again.";
+      await tell(audio.blob, { headers: { 'Content-Type': audio.blob.type } });
+      return note.textContent;
+    });
+    button.textContent = 'Tell the story';
+    button.classList.remove('recording');
+  };
+  get('.send').onclick = () => { if (story.value.trim()) tell(story.value.trim(), TEXT); };
+  get('.save').onclick = () => busy(note, 'Saving...', async () => {
+    const question = {};
+    for (const set of el.querySelectorAll('fieldset')) {
+      const [q, ...options] = [...set.children].map(input => input.value.trim());
+      question[set.dataset.lang] = { q, options };
+    }
+    show(await post('question/' + memory.id, JSON.stringify(question)));
+    return 'Saved.';
+  });
+  get('.fresh').onclick = () => busy(note, 'Thinking of another one...', async () => { show(await post('fresh/' + memory.id)); return 'Here is a new one.'; });
+  get('.remove').onclick = () => {
+    if (confirm('Delete this photo and its story?')) busy(note, 'Deleting...', async () => { await api('photo/' + memory.id, { method: 'DELETE' }); el.remove(); });
+  };
+  show(memory);
+  return el;
+}
+
+$('choose').onclick = () => $('files').click();
+$('files').onchange = () => busy($('note'), 'Adding photos...', async () => {
+  for (const file of $('files').files) await addPhoto(file);
+  $('files').value = '';
+});
+$('immich').onclick = () => busy($('note'), 'Looking in Immich...', async () => {
+  $('tray').replaceChildren(...(await api('immich')).map(id => {
+    const button = document.createElement('button'), image = document.createElement('img');
+    image.src = 'api/immich/' + id;
+    image.alt = 'Add this photo';
+    button.append(image);
+    button.onclick = () => busy($('note'), 'Adding...', async () => { await addPhoto(await (await fetch(image.src)).blob()); button.remove(); });
+    return button;
+  }));
+  return 'Pick the ones you want.';
+});
+$('mic').onclick = () => busy($('note'), '', async () => { await ctx.resume(); await connectMic(); $('mic').textContent = 'My mic is connected'; $('mic').classList.add('on'); });
+$('askbook').onsubmit = e => {
+  e.preventDefault();
+  const question = e.target.elements[0].value.trim();
+  if (question) busy($('reply'), 'Looking...', async () => (await post('askbook', question, TEXT)).text);
+};
+
+// Live controls
+document.querySelectorAll('[data-cmd]').forEach(b => { b.onclick = () => stage.postMessage({ cmd: b.dataset.cmd }); });
+$('tell').onsubmit = e => {
+  e.preventDefault();
+  const input = e.target.elements[0];
+  if (input.value.trim()) stage.postMessage({ cmd: 'say', text: input.value.trim() });
+  input.value = '';
+};
+let shown = '';
+stage.onmessage = async ({ data }) => {
+  if (!('playing' in data)) return;
+  $('live').hidden = !data.playing;
+  if (!data.playing) return;
+  $('who').textContent = data.player + ':';
+  $('question').textContent = data.question || '';
+  $('now').textContent = [data.pick && 'They picked ' + data.pick, data.status].filter(Boolean).join('. ');
+  if (shown !== data.id + data.lang) {
+    shown = data.id + data.lang;
+    $('answer').textContent = '';
+    $('answer').textContent = (await api(`answer/${data.id}?lang=${data.lang}`)).answer;
+  }
+};
+stage.postMessage({ hello: true });
+
+api('book').then(({ voice, immich, memories }) => {
+  $('immich').hidden = !immich;
+  $('book').replaceChildren(...memories.reverse().map(card));
+  if (!voice) $('note').textContent = 'Add SARVAM_API_KEY to .env to turn stories into questions.';
+});
+</script>
+</html>

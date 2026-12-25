@@ -1,80 +1,117 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import memories
 import server
 
-YEAR = {"ask": "year", "year": 2018}
-PLACE = {"ask": "place", "place": "Varanasi"}
+OPTIONS = {"A": "Goa", "B": "Kerala", "C": "Mussoorie", "D": "Shimla"}
+QUESTION = {"en": {"q": "Where?", "options": ["Goa", "Kerala", "Mussoorie", "Shimla"]},
+            "hi": {"q": "कहाँ?", "options": ["गोवा", "केरल", "मसूरी", "शिमला"]}}
 
 
-class Judge(unittest.TestCase):
+class Game(unittest.TestCase):
+    def understand(self, said, stage="pick", choice=None, sure=0.9):
+        reply = {"answers": {"move": {"choice": choice, "probabilities": {choice: sure}}}}
+        with patch("server.api_key", return_value="test"), patch("server.sarvam", return_value=reply) as call:
+            return server.understand(said, OPTIONS, stage), call
+
+    def test_plain_answers_need_no_model(self):
+        for said, move in [("B", "B"), ("option c.", "C"), ("Goa!", "A")]:
+            got, call = self.understand(said)
+            self.assertEqual(got, move)
+            call.assert_not_called()
+
+    def test_asks_again_when_unsure(self):
+        self.assertEqual(self.understand("not Goa, Shimla", choice="D", sure=0.4)[0], "unsure")
+        self.assertEqual(self.understand("the last one", choice="D")[0], "D")
+
+    def test_yes_and_no_only_count_when_locking(self):
+        for stage, there in [("pick", False), ("lock", True)]:
+            _, call = self.understand("haan", stage, choice="unsure")
+            self.assertEqual("yes" in call.call_args[1]["json"]["questions"]["move"]["criteria"], there)
+
+    def test_options_are_shuffled_the_same_way_all_game_and_in_both_languages(self):
+        memory, seen = {"id": "a", "question": QUESTION}, set()
+        for game in map(str, range(40)):
+            en, right = memories.shuffled(memory, "en", game)
+            hi, right_hi = memories.shuffled(memory, "hi", game)
+            self.assertEqual((en[right], hi[right_hi], right), ("Goa", "गोवा", right_hi))
+            self.assertEqual(memories.shuffled(memory, "en", game)[0], en)
+            seen.add(right)
+        self.assertEqual(seen, set("ABCD"))
+
+    def test_fifty_never_removes_the_right_answer(self):
+        with patch("memories.find", return_value={"id": "a", "question": QUESTION}):
+            for game in map(str, range(20)):
+                gone = server.Handler.post_fifty(None, ["a"], {"lang": "en", "game": game}, b"")["gone"]
+                self.assertEqual(len(set(gone)), 2)
+                self.assertNotIn(memories.shuffled({"id": "a", "question": QUESTION}, "en", game)[1], gone)
+
+    def test_game_master_can_overrule(self):
+        query = {"lang": "en", "game": "1", "player": "Asha", "pick": "X"}
+        with patch("memories.find", return_value={"id": "a", "question": QUESTION}), patch("server.api_key", return_value=None):
+            self.assertFalse(server.Handler.post_lock(None, ["a"], query, b"")["right"])
+            self.assertTrue(server.Handler.post_lock(None, ["a"], {**query, "accept": "1"}, b"")["right"])
+
+
+class Book(unittest.TestCase):
     def setUp(self):
-        patch("server.api_key", return_value="test").start()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, value in [("FAMILY", Path(folder.name)), ("BOOK", Path(folder.name) / "book.json")]:
+            patch.object(memories, name, value).start()
         self.addCleanup(patch.stopall)
 
-    def test_year_scoring_without_calling_the_model(self):
-        with patch("server.sarvam", side_effect=AssertionError("should not be called")):
-            for said, verdict in [("2018", "right"), ("शायद 2018 में", "right"), ("2019", "close"), ("2017?", "close"),
-                                  ("2010", "wrong")]:
-                self.assertEqual(server.judge(YEAR, said), verdict, said)
-            self.assertEqual(server.judge(PLACE, "Varanasi!"), "right")
+    def test_facts_are_kept_for_later_games(self):
+        one, two = memories.add(b"\xff\xd8\xff1"), memories.add(b"\xff\xd8\xff2")
+        memories.update(one["id"], facts=["Asha burned the kheer."])
+        self.assertEqual(memories.all_facts(besides=two["id"]), ["Asha burned the kheer."])
+        self.assertEqual(memories.all_facts(besides=one["id"]), [])
 
-    def test_changed_mind_asks_the_model(self):
-        with patch("server.chat", return_value='{"year": 2018}') as chat:
-            self.assertEqual(server.judge(YEAR, "2016... no, 2018"), "right")
-            chat.assert_called_once()
-        with patch("server.chat", return_value='{"year": null}'):
-            self.assertEqual(server.judge(YEAR, "no idea"), "wrong")
+    def test_removing_a_photo_deletes_its_files(self):
+        photo = memories.add(b"\xff\xd8\xff")
+        memories.set_mark(photo["id"], b"png")
+        memories.remove(photo["id"])
+        self.assertEqual([p.name for p in memories.FAMILY.iterdir()], ["book.json"])
 
-    def test_place_uses_prism_probability(self):
-        for said, p, verdict in [("Banaras", 0.9, "right"), ("Not Varanasi, Hampi", 0.2, "wrong")]:
-            with patch("server.sarvam", return_value={"answers": {"same": {"noul": p}}}):
-                self.assertEqual(server.judge(PLACE, said), verdict)
+    def test_demo_is_used_until_the_family_has_questions(self):
+        self.assertEqual(memories.playable()[0]["id"], "varanasi")
+        photo = memories.add(b"\xff\xd8\xff")
+        self.assertEqual(memories.playable()[0]["id"], "varanasi")
+        memories.update(photo["id"], question=QUESTION)
+        self.assertEqual([m["id"] for m in memories.playable()], [photo["id"]])
 
-    def test_right_state_but_wrong_town_is_close(self):
-        goa = {"ask": "place", "place": "Calangute, Goa, India", "state": "Goa"}
-        for state, verdict in [(0.9, "close"), (0.1, "wrong")]:
-            with patch("server.sarvam", return_value={"answers": {"same": {"noul": 0.1}, "state": {"noul": state}}}):
-                self.assertEqual(server.judge(goa, "somewhere"), verdict)
-        with patch("server.api_key", return_value=None):
-            self.assertEqual(server.judge(goa, "goa"), "close")
-            self.assertEqual(server.judge(goa, "Kerala"), "wrong")
+    def test_photo_ids_cannot_reach_other_files(self):
+        with self.assertRaises(ValueError):
+            memories.path("../.env")
 
-    def test_host_always_states_the_scored_result(self):
-        en = server.LANGUAGES["en"]
-        with patch("server.chat", return_value="What a memory!"):
-            self.assertEqual(server.reaction(YEAR, "Asha", "2018", "right", en),
-                             "That's right! The answer is 2018. What a memory!")
-        with patch("server.chat", return_value="It was 2012!"):
-            self.assertEqual(server.reaction(YEAR, "Asha", "2010", "wrong", en), "No! The answer is 2018.")
+    def test_the_story_survives_a_failed_question(self):
+        photo = memories.add(b"\xff\xd8\xff")
+        handler = type("H", (), {"words": lambda self, body: "Goa, 2015"})()
+        with patch("server.draft", side_effect=RuntimeError("down")), self.assertRaises(RuntimeError):
+            server.Handler.post_tell(handler, [photo["id"]], {}, b"")
+        self.assertEqual(memories.find(photo["id"])["said"], ["Goa, 2015"])
 
 
-class ImmichQuestions(unittest.TestCase):
-    def ask(self, exif=None, people=()):
-        return server.immich.to_question(
-            {"id": "a", "localDateTime": "2019-05-01T00:00:00.000Z", "exifInfo": exif, "people": list(people)})
+class Questions(unittest.TestCase):
+    def test_demo_questions_are_valid(self):
+        for memory in json.loads((server.ROOT / "photos.json").read_text()):
+            server.check(memory["question"])
 
-    def test_uses_only_what_immich_knows(self):
-        self.assertIsNone(self.ask())
-        self.assertIsNone(self.ask({"dateTimeOriginal": "2019-05-01"}), "no camera details, so don't trust the date")
-        self.assertEqual(self.ask({"dateTimeOriginal": "2019-05-01", "make": "Canon"})["year"], 2019)
-        self.assertEqual(self.ask({"city": "Hampi", "country": "India"})["place"], "Hampi, India")
+    def test_invented_answers_and_mixed_scripts_are_rejected(self):
+        memory = {"said": ["Goa trip"]}
+        for stated, misfit, good in [(0.97, 0.03, True), (0.57, 0.03, False), (0.97, 0.96, False)]:
+            with patch("server.sarvam", return_value={"answers": {"stated": {"noul": stated}, "misfit": {"noul": misfit}}}):
+                self.assertEqual(server.sound(memory, QUESTION, None), good)
+        mixed = {**QUESTION, "hi": {"q": "रिunion कहाँ?", "options": QUESTION["hi"]["options"]}}
+        self.assertFalse(server.sound(memory, mixed, None))
 
-    def test_never_asks_about_the_home_city(self):
-        def photos(*cities):
-            return [{"id": "a", "exifInfo": {"city": c}} for c in cities]
-        self.assertEqual(server.immich.home_city(photos("Home", "Home", "Goa", "Hampi")), "Home")
-        self.assertIsNone(server.immich.home_city(photos("Agra", "Goa", "Hampi")))
-        self.assertIsNone(server.immich.home_city([]))
-        self.assertIsNone(server.immich.to_question(photos("Home")[0], "Home"))
-
-    def test_years_do_not_crowd_out_other_questions(self):
-        mix = server.immich.balance([{"ask": "year"}] * 90 + [{"ask": "place"}] * 30)
-        self.assertEqual([q["ask"] for q in mix].count("year"), 30)
-
-    def test_asks_who_only_when_one_named_person_is_in_it(self):
-        self.assertEqual(self.ask(people=[{"name": "Asha"}])["ask"], "who")
-        self.assertIsNone(self.ask(people=[{"name": "Asha"}, {"name": ""}]))
+    def test_repeated_options_are_rejected(self):
+        with self.assertRaises(ValueError):
+            server.check({**QUESTION, "en": {"q": "Where?", "options": ["Goa", "goa", "Kerala", "Shimla"]}})
 
 
 if __name__ == "__main__":

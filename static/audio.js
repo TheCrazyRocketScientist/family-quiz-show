@@ -36,3 +36,53 @@ async function connectCall() {
 async function connectMic() {
   connect('mic', await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } }));
 }
+
+function loudness() {
+  const samples = new Float32Array(2048);
+  return Math.max(0, ...Object.values(inputs).map(({ analyser }) => {
+    analyser.getFloatTimeDomainData(samples);
+    return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+  }));
+}
+
+function showLevel() {
+  const level = Math.min(1, loudness() * 6);
+  document.querySelectorAll('.meter i').forEach(bar => { bar.style.transform = `scaleX(${level})`; });
+  requestAnimationFrame(showLevel);
+}
+
+const SPEECH_LEVEL = 0.015;
+let listening = null; // set only while something is being recorded
+
+// Records until the speaker stops, or until stopListening(). Resolves to null if nobody spoke or it was cancelled.
+async function record({ silence = 1200, wait = 8000, max = 20000 } = {}) { // Saaras takes up to 30 s
+  const recorder = new MediaRecorder(mix.stream), chunks = [];
+  const session = listening = { cancelled: false, finished: false };
+  document.body.classList.add('listening');
+  recorder.ondataavailable = e => chunks.push(e.data);
+  const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+  recorder.start();
+  const start = performance.now();
+  let lastSpeech = 0;
+  while (!session.cancelled && !session.finished) {
+    await sleep(50);
+    const now = performance.now();
+    if (loudness() > SPEECH_LEVEL) lastSpeech = now;
+    if (lastSpeech ? now - lastSpeech > silence : now - start > wait) break;
+    if (now - start > max) break;
+  }
+  recorder.stop();
+  await stopped;
+  if (listening === session) {
+    listening = null;
+    document.body.classList.remove('listening');
+  }
+  return session.cancelled || !lastSpeech ? null : { blob: new Blob(chunks, { type: recorder.mimeType }), lastSpeech };
+}
+
+async function api(path, options) {
+  const res = await fetch('/api/' + path, options);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
