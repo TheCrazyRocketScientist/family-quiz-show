@@ -31,6 +31,15 @@ class Judge(unittest.TestCase):
             with patch("server.sarvam", return_value={"answers": {"same": {"noul": p}}}):
                 self.assertEqual(server.judge(PLACE, said), verdict)
 
+    def test_right_state_but_wrong_town_is_close(self):
+        goa = {"ask": "place", "place": "Calangute, Goa, India", "state": "Goa"}
+        for state, verdict in [(0.9, "close"), (0.1, "wrong")]:
+            with patch("server.sarvam", return_value={"answers": {"same": {"noul": 0.1}, "state": {"noul": state}}}):
+                self.assertEqual(server.judge(goa, "somewhere"), verdict)
+        with patch("server.api_key", return_value=None):
+            self.assertEqual(server.judge(goa, "goa"), "close")
+            self.assertEqual(server.judge(goa, "Kerala"), "wrong")
+
     def test_host_never_states_a_different_year(self):
         with patch("server.chat", return_value="Nope, it was 2012!"):
             line = server.reaction(YEAR, "Nani", "2010", "wrong", server.LANGUAGES["en"])
@@ -47,6 +56,18 @@ class ImmichQuestions(unittest.TestCase):
         self.assertIsNone(self.ask({"dateTimeOriginal": "2019-05-01"}), "no camera details, so don't trust the date")
         self.assertEqual(self.ask({"dateTimeOriginal": "2019-05-01", "make": "Canon"})["year"], 2019)
         self.assertEqual(self.ask({"city": "Hampi", "country": "India"})["place"], "Hampi, India")
+
+    def test_never_asks_about_the_home_city(self):
+        def photos(*cities):
+            return [{"id": "a", "exifInfo": {"city": c}} for c in cities]
+        self.assertEqual(server.immich.home_city(photos("Home", "Home", "Goa", "Hampi")), "Home")
+        self.assertIsNone(server.immich.home_city(photos("Agra", "Goa", "Hampi")))
+        self.assertIsNone(server.immich.home_city([]))
+        self.assertIsNone(server.immich.to_question(photos("Home")[0], "Home"))
+
+    def test_years_do_not_crowd_out_other_questions(self):
+        mix = server.immich.balance([{"ask": "year"}] * 90 + [{"ask": "place"}] * 30)
+        self.assertEqual([q["ask"] for q in mix].count("year"), 30)
 
     def test_asks_who_only_when_one_named_person_is_in_it(self):
         self.assertEqual(self.ask(people=[{"name": "Asha"}])["ask"], "who")

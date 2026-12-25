@@ -8,7 +8,7 @@ Built for the Sarvam Year-End Hackathon 2026.
 
 ## Run it
 
-You need Python 3 with `requests`, and Google Chrome on a computer.
+You need Python 3.10 or newer with `requests`, and Google Chrome on a computer.
 
 ```sh
 echo 'SARVAM_API_KEY=your-key' > .env
@@ -26,9 +26,11 @@ IMMICH_URL=http://your-immich:2283
 IMMICH_API_KEY=your-immich-key
 ```
 
+If the key should stay in a script of its own, set `IMMICH_HELPER=/path/to/script` instead. It is run as `script METHOD /path [json]` and prints the response.
+
 No Immich? Try its public demo library with `python3 server.py --immich-demo`.
 
-The quiz asks where a photo was taken, which year, or who is in it. It skips dates on photos with no camera details, such as WhatsApp forwards, because they are often wrong.
+The quiz asks where a photo was taken, which year, or who is in it. It skips dates on photos with no camera details, such as WhatsApp forwards, because they are often wrong. It also never asks about the place most of your photos come from, and naming only the right state scores half.
 
 ### Play over Google Meet
 

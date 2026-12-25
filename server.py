@@ -19,7 +19,7 @@ import immich
 ROOT = Path(__file__).parent
 SARVAM = "https://api.sarvam.ai"
 PHOTOS = json.loads((ROOT / "photos.json").read_text())
-IMMICH = None  # (url, session) when photos come from Immich
+IMMICH = None  # how to call Immich, when photos come from it
 
 LANGUAGES = {
     "hi": {
@@ -103,28 +103,38 @@ def final_year(said):
     return json.loads(reply)["year"]
 
 
-def same_answer(said, photo):
-    """Whether a player named the right place or person."""
-    answer = photo[photo["ask"]]
+def judge_name(photo, said):
+    """Score a place or person. Naming only the right state is close."""
+    answer, state = photo[photo["ask"]], photo.get("state")
     short = answer.split(",")[0].lower()
     if said.lower().strip(" .!?") in (short, answer.lower()):
-        return True
+        return "right"
     if not api_key():
-        return short in said.lower()
+        if short in said.lower():
+            return "right"
+        return "close" if state and state.lower() in said.lower() else "wrong"
     thing = {"place": "place", "who": "person"}[photo["ask"]]
-    reply = sarvam("/v2/systemone", json={
+    questions = {"same": {"type": "noul", "instructions": f"Did the player name the correct {thing}?", "criteria": {
+        "true": f"Their final answer is the same {thing}, in any language, script or spelling, or by another common name",
+        "false": f"Their final answer is a different {thing}, is too vague, or they gave no answer"}}}
+    if state:
+        questions["state"] = {
+            "type": "noul", "instructions": f"Did the player name {state}, or somewhere in {state}?", "criteria": {
+                "true": f"Their final answer is {state} or a place in {state}, in any language, script or spelling",
+                "false": f"Their final answer is not in {state}, or they gave no answer"}}
+    answers = sarvam("/v2/systemone", json={
         "model": "sarvam-prism",
         "state": f"Correct {thing}: {answer}\nThe player said: {said}",
-        "questions": {"same": {"type": "noul", "instructions": f"Did the player name the correct {thing}?", "criteria": {
-            "true": f"Their final answer is the same {thing}, in any language, script or spelling, or by another common name",
-            "false": f"Their final answer is a different {thing}, is too vague, or they gave no answer"}}},
-    })
-    return reply["answers"]["same"]["noul"] > 0.5
+        "questions": questions,
+    })["answers"]
+    if answers["same"]["noul"] > 0.5:
+        return "right"
+    return "close" if state and answers["state"]["noul"] > 0.5 else "wrong"
 
 
 def judge(photo, said):
     if photo["ask"] != "year":
-        return "right" if same_answer(said, photo) else "wrong"
+        return judge_name(photo, said)
     year = final_year(said)
     if year is None:
         return "wrong"
@@ -163,7 +173,7 @@ class Handler(SimpleHTTPRequestHandler):
             if "file" in photo:
                 body, content_type = (ROOT / "photos" / photo["file"]).read_bytes(), "image/jpeg"
             else:
-                body, content_type = immich.image(*IMMICH, photo["id"])
+                body, content_type = immich.image(IMMICH, photo["id"])
         except Exception as e:
             return self.send_json({"error": f"{type(e).__name__}: {e}"}, 502)
         self.send_response(200)
@@ -228,14 +238,16 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     if "--immich-demo" in sys.argv:
-        IMMICH = (immich.DEMO_URL, immich.demo_session())
+        IMMICH = immich.demo()
+    elif setting("IMMICH_HELPER"):
+        IMMICH = immich.with_helper(setting("IMMICH_HELPER"))
     elif setting("IMMICH_URL"):
-        IMMICH = (setting("IMMICH_URL").rstrip("/"), immich.key_session(setting("IMMICH_API_KEY")))
+        IMMICH = immich.with_key(setting("IMMICH_URL"), setting("IMMICH_API_KEY"))
     if IMMICH:
-        PHOTOS = immich.load(*IMMICH)
+        PHOTOS = immich.load(IMMICH)
         if not PHOTOS:
             sys.exit("Immich has no photos with a place, a reliable date or a named person.")
-    print(f"{len(PHOTOS)} photos from {IMMICH[0] if IMMICH else 'the demo set'}")
+    print(f"{len(PHOTOS)} photos from {'Immich' if IMMICH else 'the demo set'}")
     print("Quiz: http://localhost:8000")
     print("Voice is " + ("on" if api_key() else "OFF: add SARVAM_API_KEY to .env. Typed answers still work."))
     ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
