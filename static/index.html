@@ -64,8 +64,13 @@ function loudness() {
 }
 
 async function api(path, options) {
-  const { photo, player, lang } = current;
-  const res = await fetch(`/api/${path}?${new URLSearchParams({ photo, player, lang })}`, { method: 'POST', ...options });
+  const { photo, player, lang, stealing } = current;
+  const query = { photo, player, lang };
+  if (!stealing) {
+    const other = playerAt(1 - current.turn);
+    Object.assign(query, { next: other.player, next_lang: other.lang });
+  }
+  const res = await fetch(`/api/${path}?${new URLSearchParams(query)}`, { method: 'POST', ...options });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
   return data;
@@ -103,7 +108,7 @@ async function record() {
 }
 
 async function listen() {
-  if (!Object.keys(inputs).length) { $('status').textContent = 'Type the answer, or connect a mic.'; return; }
+  if (!Object.keys(inputs).length) { $('status').textContent += ` ${current.player}, type your answer or connect a mic.`; return; }
   $('status').textContent = `Listening to ${current.player}...`;
   const answer = await record();
   if (answer) await submit(answer.blob, answer.blob.type, answer.lastSpeech);
@@ -111,15 +116,17 @@ async function listen() {
 }
 
 async function submit(body, type, since) {
-  const { turn } = current;
+  const { photo, turn, stealing } = current;
   $('status').textContent = 'Checking...';
   const result = await api('answer', { body, headers: { 'Content-Type': type } });
-  current = null;
-  scores[turn] += result.points;
+  const points = stealing ? Math.floor(result.points / 2) : result.points;
+  current = result.steal ? { photo, turn: 1 - turn, stealing: true, ...playerAt(1 - turn) } : null;
+  scores[turn] += points;
   showScores();
-  $('status').textContent = `Heard: "${result.said}"  +${result.points}`;
+  $('status').textContent = `Heard: "${result.said}"  +${points}`;
   log(`reply after ${((performance.now() - since) / 1000).toFixed(1)} s ${JSON.stringify(result.times)}`);
   await say(result);
+  if (result.steal) await listen();
 }
 
 let busy = false;
@@ -135,12 +142,12 @@ async function run(action) {
 }
 
 $('next').onclick = () => run(async () => {
-  const photo = asked % photos.length, turn = asked % scores.length;
+  const { id: photo, credit } = photos[asked % photos.length], turn = asked % scores.length;
   current = { photo, turn, ...playerAt(turn) };
   showScores();
-  $('photo').src = 'photos/' + photos[photo].file;
+  $('photo').src = 'api/photo/' + photo;
   $('photo').hidden = false;
-  $('credit').textContent = 'Photo: ' + photos[photo].credit;
+  $('credit').textContent = 'Photo: ' + credit;
   $('status').textContent = '';
   const question = await api('ask');
   asked++;
@@ -170,7 +177,7 @@ for (const [id, connectInput] of [['mic', connectMic], ['call', connectCall]]) {
 $('players').oninput = showScores;
 showScores();
 fetch('/api/photos').then(r => r.json()).then(data => {
-  photos = data.photos;
+  photos = data.photos.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
   if (!data.voice) $('status').textContent = 'Voice is off: add SARVAM_API_KEY to .env. Typed answers still work.';
 });
 </script>

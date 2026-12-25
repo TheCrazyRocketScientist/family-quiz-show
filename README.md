@@ -4,7 +4,7 @@ A voice quiz host for family video calls. It asks questions about your photos an
 
 Built for the Sarvam Year-End Hackathon 2026.
 
-**Status:** a playable first round with four demo photos, two players, Hindi and English. Coming next: your own photos from Immich.
+**Status:** playable with two players, in Hindi and English. Questions come from an Immich library or four demo photos.
 
 ## Run it
 
@@ -16,6 +16,21 @@ python3 server.py
 ```
 
 Open http://localhost:8000, connect your mic and ask a question. Without a key you can still play by typing answers.
+
+### Use your Immich photos
+
+Add these to `.env`. The key needs the `asset.read` and `asset.view` permissions, plus `person.read` for names.
+
+```
+IMMICH_URL=http://your-immich:2283
+IMMICH_API_KEY=your-immich-key
+```
+
+No Immich? Try its public demo library with `python3 server.py --immich-demo`.
+
+The quiz asks where a photo was taken, which year, or who is in it. It skips dates on photos with no camera details, such as WhatsApp forwards, because they are often wrong.
+
+### Play over Google Meet
 
 To play over Google Meet, present the quiz tab with "Also share tab audio" on, then click **Connect Meet call** and pick the Meet tab. Check the sound first with the audio test page.
 
@@ -30,9 +45,9 @@ Run the tests with `python3 -m unittest`.
 | Sarvam 105B Conversations | Works out the final answer from "2016... no, 2018" and writes the host's reply |
 | Sarvam Prism | Decides whether "Banaras" counts as "Varanasi" |
 
-Ordinary code compares years and keeps score.
+Ordinary code compares years and keeps score. A right answer is worth 10 points, one year off is worth 5, and a steal is worth half.
 
-Spoken answers and player names are sent to Sarvam. Photos are not.
+Sent to Sarvam: spoken answers, player names, and the correct answer to each question, which can include the name of a person in your library. Photos are not sent.
 
 ## Demo photos
 

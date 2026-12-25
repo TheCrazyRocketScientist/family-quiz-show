@@ -15,9 +15,9 @@ class Judge(unittest.TestCase):
     def test_year_scoring_without_calling_the_model(self):
         with patch("server.sarvam", side_effect=AssertionError("should not be called")):
             for said, verdict in [("2018", "right"), ("शायद 2018 में", "right"), ("2019", "close"), ("2017?", "close"),
-                                  ("2010", "wrong"), ("Varanasi, of course", "right")]:
-                photo = PLACE if "Varanasi" in said else YEAR
-                self.assertEqual(server.judge(photo, said), verdict, said)
+                                  ("2010", "wrong")]:
+                self.assertEqual(server.judge(YEAR, said), verdict, said)
+            self.assertEqual(server.judge(PLACE, "Varanasi!"), "right")
 
     def test_changed_mind_asks_the_model(self):
         with patch("server.chat", return_value='{"year": 2018}') as chat:
@@ -27,14 +27,30 @@ class Judge(unittest.TestCase):
             self.assertEqual(server.judge(YEAR, "no idea"), "wrong")
 
     def test_place_uses_prism_probability(self):
-        for p, verdict in [(0.9, "right"), (0.2, "wrong")]:
+        for said, p, verdict in [("Banaras", 0.9, "right"), ("Not Varanasi, Hampi", 0.2, "wrong")]:
             with patch("server.sarvam", return_value={"answers": {"same": {"noul": p}}}):
-                self.assertEqual(server.judge(PLACE, "Banaras"), verdict)
+                self.assertEqual(server.judge(PLACE, said), verdict)
 
     def test_host_never_states_a_different_year(self):
         with patch("server.chat", return_value="Nope, it was 2012!"):
             line = server.reaction(YEAR, "Nani", "2010", "wrong", server.LANGUAGES["en"])
         self.assertEqual(line, "No! The answer is 2018.")
+
+
+class ImmichQuestions(unittest.TestCase):
+    def ask(self, exif=None, people=()):
+        return server.immich.to_question(
+            {"id": "a", "localDateTime": "2019-05-01T00:00:00.000Z", "exifInfo": exif, "people": list(people)})
+
+    def test_uses_only_what_immich_knows(self):
+        self.assertIsNone(self.ask())
+        self.assertIsNone(self.ask({"dateTimeOriginal": "2019-05-01"}), "no camera details, so don't trust the date")
+        self.assertEqual(self.ask({"dateTimeOriginal": "2019-05-01", "make": "Canon"})["year"], 2019)
+        self.assertEqual(self.ask({"city": "Hampi", "country": "India"})["place"], "Hampi, India")
+
+    def test_asks_who_only_when_one_named_person_is_in_it(self):
+        self.assertEqual(self.ask(people=[{"name": "Asha"}])["ask"], "who")
+        self.assertIsNone(self.ask(people=[{"name": "Asha"}, {"name": ""}]))
 
 
 if __name__ == "__main__":

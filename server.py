@@ -1,7 +1,12 @@
-"""Family Quiz Show server. Keeps the Sarvam key off the web page. Run: python3 server.py"""
+"""Family Quiz Show server. Keeps your keys off the web page.
+
+python3 server.py                 your Immich library if it is set in .env, otherwise four demo photos
+python3 server.py --immich-demo   photos from Immich's public demo server
+"""
 import json
 import os
 import re
+import sys
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -9,15 +14,20 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
+import immich
+
 ROOT = Path(__file__).parent
 SARVAM = "https://api.sarvam.ai"
 PHOTOS = json.loads((ROOT / "photos.json").read_text())
+IMMICH = None  # (url, session) when photos come from Immich
 
 LANGUAGES = {
     "hi": {
         "name": "Hindi", "code": "hi-IN", "speaker": "shubh_hi_customer",
         "year": "{player}, यह फ़ोटो किस साल की है?",
         "place": "{player}, यह फ़ोटो कहाँ की है?",
+        "who": "{player}, इस फ़ोटो में कौन है?",
+        "steal": "यह सही नहीं है! अब मौका आपका.",
         "right": "बिल्कुल सही! जवाब है {answer}.",
         "close": "बहुत करीब! सही जवाब है {answer}.",
         "wrong": "नहीं! सही जवाब है {answer}.",
@@ -26,6 +36,8 @@ LANGUAGES = {
         "name": "English", "code": "en-IN", "speaker": "shubh_en_recovery",
         "year": "{player}, which year was this photo taken?",
         "place": "{player}, where was this photo taken?",
+        "who": "{player}, who is in this photo?",
+        "steal": "That's not it! Now you can steal.",
         "right": "That's right! The answer is {answer}.",
         "close": "So close! The answer is {answer}.",
         "wrong": "No! The answer is {answer}.",
@@ -34,12 +46,16 @@ LANGUAGES = {
 POINTS = {"right": 10, "close": 5, "wrong": 0}
 
 
-def api_key():
-    if os.environ.get("SARVAM_API_KEY"):
-        return os.environ["SARVAM_API_KEY"]
+def setting(name):
+    if os.environ.get(name):
+        return os.environ[name]
     env = ROOT / ".env"
-    match = re.search(r"^SARVAM_API_KEY=(.+)$", env.read_text(), re.M) if env.exists() else None
+    match = re.search(rf"^{name}=(.+)$", env.read_text(), re.M) if env.exists() else None
     return match.group(1).strip().strip("\"'") if match else None
+
+
+def api_key():
+    return setting("SARVAM_API_KEY")
 
 
 def sarvam(path, **kwargs):
@@ -57,7 +73,7 @@ def speak(text, lang):
 
 
 def listen(audio, content_type, lang, player):
-    # Place names are deliberately not sent as hints: that could bias it towards the answer.
+    # The answer is deliberately not sent as a hint: that could bias what it hears.
     return sarvam("/speech-to-text",
                   files={"file": ("answer.webm", audio, content_type)},
                   data={"model": "saaras:v4", "language_code": lang["code"], "keyterms": [player]})["transcript"]
@@ -87,24 +103,28 @@ def final_year(said):
     return json.loads(reply)["year"]
 
 
-def same_place(said, place):
-    if place.lower() in said.lower():
+def same_answer(said, photo):
+    """Whether a player named the right place or person."""
+    answer = photo[photo["ask"]]
+    short = answer.split(",")[0].lower()
+    if said.lower().strip(" .!?") in (short, answer.lower()):
         return True
     if not api_key():
-        return False
-    answer = sarvam("/v2/systemone", json={
+        return short in said.lower()
+    thing = {"place": "place", "who": "person"}[photo["ask"]]
+    reply = sarvam("/v2/systemone", json={
         "model": "sarvam-prism",
-        "state": f"Correct place: {place}\nThe player said: {said}",
-        "questions": {"same": {"type": "noul", "instructions": "Did the player name the correct place?", "criteria": {
-            "true": "Their final answer is the same place, in any language, spelling, or older or local name",
-            "false": "Their final answer is a different place, only a wider region, or no place at all"}}},
+        "state": f"Correct {thing}: {answer}\nThe player said: {said}",
+        "questions": {"same": {"type": "noul", "instructions": f"Did the player name the correct {thing}?", "criteria": {
+            "true": f"Their final answer is the same {thing}, in any language, script or spelling, or by another common name",
+            "false": f"Their final answer is a different {thing}, is too vague, or they gave no answer"}}},
     })
-    return answer["answers"]["same"]["noul"] > 0.5
+    return reply["answers"]["same"]["noul"] > 0.5
 
 
 def judge(photo, said):
-    if photo["ask"] == "place":
-        return "right" if same_place(said, photo["place"]) else "wrong"
+    if photo["ask"] != "year":
+        return "right" if same_answer(said, photo) else "wrong"
     year = final_year(said)
     if year is None:
         return "wrong"
@@ -122,7 +142,7 @@ def reaction(photo, player, said, verdict, lang):
         + (" Write Hindi in Devanagari." if lang["code"] == "hi-IN" else ""),
         f"Player: {player}\nThey said: {said}\nVerdict: {verdict}\nCorrect answer: {answer}")
     # The model must never announce a different answer from the one we scored.
-    return line if photo["ask"] == "place" or answer in line else lang[verdict].format(answer=answer)
+    return line if photo["ask"] != "year" or answer in line else lang[verdict].format(answer=answer)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -137,10 +157,27 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_photo(self, number):
+        try:
+            photo = PHOTOS[number]
+            if "file" in photo:
+                body, content_type = (ROOT / "photos" / photo["file"]).read_bytes(), "image/jpeg"
+            else:
+                body, content_type = immich.image(*IMMICH, photo["id"])
+        except Exception as e:
+            return self.send_json({"error": f"{type(e).__name__}: {e}"}, 502)
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if self.path == "/api/photos":
             self.send_json({"voice": bool(api_key()),
-                            "photos": [{"file": p["file"], "credit": p["credit"]} for p in PHOTOS]})
+                            "photos": [{"id": i, "credit": p["credit"]} for i, p in enumerate(PHOTOS)]})
+        elif re.fullmatch(r"/api/photo/\d+", self.path):
+            self.send_photo(int(self.path.rsplit("/", 1)[1]))
         else:
             super().do_GET()
 
@@ -171,12 +208,18 @@ class Handler(SimpleHTTPRequestHandler):
                     lap("listen")
                 verdict = judge(photo, said)
                 lap("judge")
-                text = reaction(photo, player, said, verdict, lang)
+                # "next" and "next_lang" are only sent when another player can still steal.
+                steal = verdict == "wrong" and "next" in query
+                if steal:
+                    lang = LANGUAGES[query["next_lang"]]
+                    text = f'{lang["steal"]} {lang[photo["ask"]].format(player=query["next"])}'
+                else:
+                    text = reaction(photo, player, said, verdict, lang)
                 lap("write")
                 audio = speak(text, lang) if api_key() else None
                 lap("speak")
                 self.send_json({"said": said, "verdict": verdict, "points": POINTS[verdict],
-                                "text": text, "audio": audio, "times": times})
+                                "steal": steal, "text": text, "audio": audio, "times": times})
             else:
                 self.send_json({"error": "not found"}, 404)
         except Exception as e:
@@ -184,6 +227,15 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if "--immich-demo" in sys.argv:
+        IMMICH = (immich.DEMO_URL, immich.demo_session())
+    elif setting("IMMICH_URL"):
+        IMMICH = (setting("IMMICH_URL").rstrip("/"), immich.key_session(setting("IMMICH_API_KEY")))
+    if IMMICH:
+        PHOTOS = immich.load(*IMMICH)
+        if not PHOTOS:
+            sys.exit("Immich has no photos with a place, a reliable date or a named person.")
+    print(f"{len(PHOTOS)} photos from {IMMICH[0] if IMMICH else 'the demo set'}")
     print("Quiz: http://localhost:8000")
     print("Voice is " + ("on" if api_key() else "OFF: add SARVAM_API_KEY to .env. Typed answers still work."))
     ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
