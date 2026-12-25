@@ -94,7 +94,13 @@ def api_key():
 def sarvam(path, **kwargs):
     if not api_key():
         raise RuntimeError("Add SARVAM_API_KEY to .env first.")
-    r = requests.post(SARVAM + path, headers={"api-subscription-key": api_key()}, timeout=30, **kwargs)
+    for wait in (1, 2, 4, 8, 0):
+        r = requests.post(SARVAM + path, headers={"api-subscription-key": api_key()}, timeout=30, **kwargs)
+        if r.status_code != 429 or not wait:
+            break
+        time.sleep(wait)  # too many requests at once
+    if r.status_code == 429:
+        raise RuntimeError("Sarvam is busy. Wait a minute, then try again.")
     if not r.ok:
         raise RuntimeError(f"Sarvam {path} returned {r.status_code}: {r.text[:300]}")
     return r.json()
@@ -419,6 +425,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def post_fresh(self, parts, query, body):
         memory = memories.find(parts[0])
+        if not memory["facts"]:  # something failed while the story was being saved
+            memory = memories.update(parts[0], **notes(memory))
         return memories.update(parts[0], question=draft(memory, other_than=memory["question"]))
 
     def post_question(self, parts, query, body):

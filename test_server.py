@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import memories
 import server
@@ -123,6 +123,15 @@ class Book(unittest.TestCase):
 
 
 class Questions(unittest.TestCase):
+    def test_waits_when_sarvam_is_busy(self):
+        busy, fine = Mock(status_code=429, ok=False), Mock(status_code=200, ok=True, json=lambda: {"done": 1})
+        with patch("server.api_key", return_value="test"), patch("server.time.sleep") as sleep:
+            with patch("server.requests.post", side_effect=[busy, busy, fine]):
+                self.assertEqual(server.sarvam("/x"), {"done": 1})
+            self.assertEqual(sleep.call_count, 2)
+            with patch("server.requests.post", return_value=busy), self.assertRaisesRegex(RuntimeError, "busy"):
+                server.sarvam("/x")
+
     def test_demo_questions_are_valid(self):
         for memory in json.loads((server.ROOT / "photos.json").read_text()):
             server.check(memory["question"])
