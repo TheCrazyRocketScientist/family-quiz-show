@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Family Quiz Show - audio test</title>
+<style>
+  body { font: 18px system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; }
+  button { font: inherit; padding: 8px 14px; }
+  meter { width: 100%; height: 20px; }
+  li { margin-bottom: 24px; }
+  #log { white-space: pre-wrap; background: #eee; color: #111; padding: 12px; min-height: 60px; }
+</style>
+<h1>Audio test</h1>
+<p>In Meet, choose <b>Present now &gt; A tab</b>, pick this tab, and keep "Also share tab audio" on.</p>
+<ol>
+  <li><button id="chime">Play chime</button> Everyone on the call should hear it.</li>
+  <li><button id="call">Connect call audio</button> Pick the Meet tab and turn on tab audio. The bar should move when others talk.
+    <meter id="callLevel" max="0.3"></meter></li>
+  <li><button id="mic">Connect my mic</button> The bar should move when you talk.
+    <meter id="micLevel" max="0.3"></meter></li>
+  <li><button id="echo">Run echo check</button> Checks whether the host's voice leaks back into what we record.</li>
+  <li><button id="record">Record 5 seconds</button> Records the call and your mic together. <audio id="playback" controls></audio></li>
+</ol>
+<div id="log"></div>
+<script>
+const $ = id => document.getElementById(id);
+const log = text => { $('log').textContent += text + '\n'; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const TONE_HZ = 1000;
+const LEAK_DB = 10; // rise in the tone's own frequency that counts as a leak
+
+const ctx = new AudioContext();
+const mix = ctx.createMediaStreamDestination(); // recorded, never played out loud
+const inputs = {};
+
+function connect(name, stream) {
+  inputs[name]?.source.disconnect();
+  const source = ctx.createMediaStreamSource(stream);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0;
+  source.connect(analyser);
+  source.connect(mix);
+  inputs[name] = { source, analyser };
+  stream.getAudioTracks()[0].onended = () => { delete inputs[name]; log(`${name}: disconnected`); };
+  log(`${name}: connected`);
+}
+
+function playTone(seconds) {
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.frequency.value = TONE_HZ;
+  gain.gain.value = 0.2;
+  osc.connect(gain).connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + seconds);
+}
+
+// Median loudness at the tone's frequency, so people talking doesn't look like a leak.
+async function toneLevel(analyser, ms) {
+  const bins = new Float32Array(analyser.frequencyBinCount);
+  const bin = Math.round(TONE_HZ * analyser.fftSize / ctx.sampleRate);
+  const seen = [];
+  for (const end = performance.now() + ms; performance.now() < end; await sleep(50)) {
+    analyser.getFloatFrequencyData(bins);
+    seen.push(Math.max(-100, bins[bin]));
+  }
+  return seen.sort((a, b) => a - b)[seen.length >> 1];
+}
+
+function onClick(id, action) {
+  $(id).onclick = async () => {
+    $(id).disabled = true;
+    try { await ctx.resume(); await action(); }
+    catch (e) { log(`${id} failed: ${e.message}`); }
+    $(id).disabled = false;
+  };
+}
+
+onClick('chime', async () => { playTone(1); await sleep(1000); });
+
+onClick('call', async () => {
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: true,
+    // Meet has already cleaned this audio up. Doing it again makes steady sounds fade.
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  if (!stream.getAudioTracks().length) {
+    stream.getTracks().forEach(t => t.stop());
+    throw new Error('no audio shared. Pick a tab, not a window, and turn on tab audio.');
+  }
+  connect('call', stream);
+});
+
+onClick('mic', async () => connect('mic', await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } })));
+
+onClick('echo', async () => {
+  const names = Object.keys(inputs);
+  if (!names.length) throw new Error('connect call audio or your mic first');
+  const measure = ms => Promise.all(names.map(n => toneLevel(inputs[n].analyser, ms)));
+  const before = await measure(1500);
+  playTone(3);
+  await sleep(1000); // allow for the round trip through Meet
+  const during = await measure(1800);
+  names.forEach((n, i) => {
+    const rise = during[i] - before[i];
+    log(`${n}: ${rise > LEAK_DB ? 'LEAK' : 'clean'} (tone rose ${rise.toFixed(0)} dB)`);
+  });
+});
+
+onClick('record', async () => {
+  if (!Object.keys(inputs).length) throw new Error('connect call audio or your mic first');
+  const recorder = new MediaRecorder(mix.stream), chunks = [];
+  recorder.ondataavailable = e => chunks.push(e.data);
+  const stopped = new Promise(r => { recorder.onstop = r; });
+  recorder.start();
+  log('recording...');
+  await sleep(5000);
+  recorder.stop();
+  await stopped;
+  const blob = new Blob(chunks, { type: recorder.mimeType });
+  $('playback').src = URL.createObjectURL(blob);
+  log(`recorded ${(blob.size / 1024).toFixed(0)} KB`);
+});
+
+setInterval(() => {
+  for (const name of ['call', 'mic']) {
+    let level = 0;
+    if (inputs[name]) {
+      const samples = new Float32Array(2048);
+      inputs[name].analyser.getFloatTimeDomainData(samples);
+      level = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+    }
+    $(name + 'Level').value = level;
+  }
+}, 100);
+</script>
+</html>
