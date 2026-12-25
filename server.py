@@ -143,7 +143,7 @@ def judge(photo, said):
 
 
 MOODS = {
-    "right": "They got this one question right. Praise their memory, but the game goes on, so nobody has won yet",
+    "right": "They got this one question right. Be delighted by the answer. Do not mention winning, victory or the game",
     "close": "They were very close, but not exact. Make them smile about how near they were",
     "wrong": "Their guess was wrong. Make a light, kind joke about the guess itself",
 }
