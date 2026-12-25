@@ -26,6 +26,9 @@
   .print img { max-width: calc(100cqw - 8px); max-height: calc(100cqh - 8px); border: 3px solid var(--rim); }
   .print img.photo { box-shadow: 0 0 60px #7a63ff99; }
 
+  .glow { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .speaking .glow { animation: pulse .7s ease-in-out infinite alternate; }
+  @keyframes pulse { from { opacity: 0; } to { opacity: 1; } }
   .cover { margin: 3px; }
   .cover.open > * { opacity: 0; transform: scale(1.15); transition: .9s; }
 
@@ -88,7 +91,7 @@
     #options button { padding: 4px 18px; font-size: 16px; }
     #options b { margin-right: 6px; }
   }
-  @media (prefers-reduced-motion: reduce) { #options .right { animation: none; } .locked #frame, .locked #side, .cover.open > * { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #options .right { animation: none; } .speaking .glow { animation: none; opacity: 1; } .locked #frame, .locked #side, .cover.open > * { transition: none; } }
 </style>
 
 <main id="setup">
@@ -118,7 +121,7 @@
 </main>
 
 <main id="game" hidden>
-  <div id="frame"><div class="print"><img class="photo" alt="Quiz photo"><img class="mark" alt="" hidden><div class="cover"></div></div></div>
+  <div id="frame"><div class="print"><img class="photo" alt="Quiz photo"><img class="mark" alt="" hidden><canvas class="glow"></canvas><div class="cover"></div></div></div>
   <div id="side">
     <div id="lifelines"><button id="fifty">50:50</button><button id="family">Ask the family</button></div>
     <ol id="ladder"></ol>
@@ -169,7 +172,7 @@ function act(action) {
   if (listening) listening.cancelled = true;
   playing?.pause();
   hush();
-  document.body.classList.remove('locked');
+  document.body.classList.remove('locked', 'speaking');
   const step = async promise => {
     const result = await promise;
     if (mine !== turn) throw CANCELLED;
@@ -188,8 +191,10 @@ async function say(step, { text, audio }) {
   if (!audio) return;
   playing = new Audio('data:audio/mpeg;base64,' + audio);
   const ended = new Promise((resolve, reject) => { playing.onended = resolve; playing.onerror = () => reject(new Error('Could not play the host.')); });
+  document.body.classList.add('speaking');
   await step(playing.play());
   await step(ended);
+  document.body.classList.remove('speaking');
 }
 
 function draw() {
@@ -252,6 +257,24 @@ function sting(right) {
   (right ? [392, 523, 659, 784] : [311, 294, 277, 196]).forEach((f, i) => note(f, i * (right ? 0.11 : 0.2), 0.9, 0.12));
 }
 
+// A gold outline around whatever is spotlit, made from the spotlight itself: clear inside, dark outside
+document.querySelector('.mark').onload = ({ target: mark }) => {
+  const glow = document.querySelector('.glow'), paint = glow.getContext('2d'), { naturalWidth: w, naturalHeight: h } = mark;
+  const shape = new OffscreenCanvas(w, h), cut = shape.getContext('2d');
+  cut.drawImage(mark, 0, 0);
+  const pixels = cut.getImageData(0, 0, w, h);
+  for (let i = 0; i < pixels.data.length; i += 4) pixels.data.set([255, 196, 60, pixels.data[i + 3] < 95 ? 255 : 0], i);
+  cut.putImageData(pixels, 0, 0);
+  Object.assign(glow, { width: w, height: h });
+  for (const blur of [w / 60, w / 150, w / 300]) { paint.filter = `blur(${blur}px)`; paint.drawImage(shape, 0, 0); }
+  paint.filter = 'none';
+  paint.globalCompositeOperation = 'destination-out';
+  paint.drawImage(shape, 0, 0);
+  paint.globalCompositeOperation = 'source-over';
+  paint.globalAlpha = 0.18;
+  paint.drawImage(shape, 0, 0);
+};
+
 async function ask(step) {
   if (asked >= rungs.length) return finish(step);
   const photo = photos[asked];
@@ -262,6 +285,7 @@ async function ask(step) {
   document.querySelector('.photo').src = 'api/photo/' + photo.id;
   const mark = document.querySelector('.mark');
   mark.hidden = !photo.mark;
+  document.querySelector('.glow').width = 0; // clears the last one
   if (photo.mark) mark.src = `api/mark/${photo.id}?${game}`;
   $('credit').textContent = photo.credit && 'Photo: ' + photo.credit;
   $('said').textContent = '';
