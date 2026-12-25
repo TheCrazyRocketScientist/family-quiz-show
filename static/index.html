@@ -27,7 +27,9 @@
   .print img.photo { box-shadow: 0 0 60px #7a63ff99; }
 
   .glow { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); opacity: 0; transition: opacity .3s; pointer-events: none; }
-  .speaking .glow { animation: pulse .7s ease-in-out infinite alternate; }
+  .print .mark { opacity: 0; transition: opacity .6s; }
+  .asking .mark { opacity: 1; }
+  .asking.speaking .glow { animation: pulse .7s ease-in-out infinite alternate; }
   @keyframes pulse { from { opacity: 0; } to { opacity: 1; } }
   .cover { margin: 3px; }
   .cover.open > * { opacity: 0; transform: scale(1.15); transition: .9s; }
@@ -91,7 +93,7 @@
     #options button { padding: 4px 18px; font-size: 16px; }
     #options b { margin-right: 6px; }
   }
-  @media (prefers-reduced-motion: reduce) { #options .right { animation: none; } .speaking .glow { animation: none; opacity: 1; } .locked #frame, .locked #side, .cover.open > * { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #options .right { animation: none; } .asking.speaking .glow { animation: none; opacity: 1; } .locked #frame, .locked #side, .cover.open > * { transition: none; } }
 </style>
 
 <main id="setup">
@@ -172,7 +174,7 @@ function act(action) {
   if (listening) listening.cancelled = true;
   playing?.pause();
   hush();
-  document.body.classList.remove('locked', 'speaking');
+  document.body.classList.remove('locked', 'speaking', 'asking');
   const step = async promise => {
     const result = await promise;
     if (mine !== turn) throw CANCELLED;
@@ -195,6 +197,13 @@ async function say(step, { text, audio }) {
   await step(playing.play());
   await step(ended);
   document.body.classList.remove('speaking');
+}
+
+// The spotlight only shows while the question is read out, unless there's no voice to wait for
+async function sayQuestion(step) {
+  document.body.classList.add('asking');
+  await say(step, q.asked);
+  if (q.asked.audio) document.body.classList.remove('asking');
 }
 
 function draw() {
@@ -289,6 +298,7 @@ async function ask(step) {
   if (photo.mark) mark.src = `api/mark/${photo.id}?${game}`;
   $('credit').textContent = photo.credit && 'Photo: ' + photo.credit;
   $('said').textContent = '';
+  document.body.classList.add('asking');
   status('');
   draw();
   const question = await step(call('ask', { amount: rungs[won], ...(racing() && { race: 1 }) }));
@@ -296,7 +306,7 @@ async function ask(step) {
   q.text = question.q;
   q.asked = question;
   draw();
-  await say(step, question);
+  await sayQuestion(step);
   await hear(step);
 }
 
@@ -372,7 +382,7 @@ async function handle(step, body, type, since) {
   if (move === 'yes' && q.pick) return lock(step);
   if (move === 'fifty') return fifty(step);
   if (move === 'family') return family(step);
-  if (move === 'repeat') { await say(step, q.asked); return hear(step); }
+  if (move === 'repeat') { await sayQuestion(step); return hear(step); }
   if (move === 'no') { q.pick = null; q.stage = 'pick'; draw(); await line(step, 'unlock'); return hear(step); }
   if (++q.unsure > 2) return status('Not listening. Click an answer, or press Listen again.'); // people are probably chatting
   await line(step, q.stage === 'lock' ? 'unsure_lock' : 'unsure');

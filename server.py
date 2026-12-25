@@ -143,7 +143,6 @@ def notes(memory):
 
 
 RESPECT = ("Real family members, including elders, are listening. Be warm and respectful to all of them: call them exactly what the family calls them, "
-           "with correct Hindi spelling (मौसा जी, मौसी जी, मामा जी, चाचा जी, बुआ जी, नानी जी), "
            "and never insult a person, mock their looks or age, or put them next to an animal or an object. ")
 
 
@@ -166,7 +165,7 @@ def draft(memory, other_than=None):
             + ("Ask about a DIFFERENT fact from the one already asked, so the correct answer is different too.\n"
                if other_than else "Prefer the detail the family will most enjoy remembering.\n") +
             "hi: exactly the same question and options in the same order, in natural spoken Hindi. Write every word in Devanagari, "
-            "including names and English words.",
+            "including names and English words. Spell relations correctly: मौसा जी, मौसी जी, मामा जी, चाचा जी, बुआ जी, नानी जी.",
             json.dumps(told, ensure_ascii=False), "quiz", DRAFT)
         if sound(memory, question, other_than):
             return question
@@ -288,7 +287,7 @@ def remark(memory, player, option, right, lang):
         f"and bring up the story behind the photo, in one spoken sentence in {lang['name']} of at most 20 words. "
         "If one of the older family stories makes a good running joke, you may use it. "
         "Use only the facts given and never invent any. Do not repeat the result, and do not mention winning or money. "
-        "No pet names, no scolding, no emoji. " + RESPECT
+        f"No pet names, no scolding, no emoji. Call the player {player} or nothing, and only mention people who are in the facts. " + RESPECT
         + (" Write only in Devanagari, use the respectful आप and avoid words that depend on their gender."
            if lang["code"] == "hi-IN" else ""),
         json.dumps({"facts about this photo": memory["facts"], "they answered": option,
