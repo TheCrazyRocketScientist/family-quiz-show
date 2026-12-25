@@ -12,7 +12,7 @@ The host remembers. Tell it once that Asha fell off a scooter in Goa, and it may
 - **No buzzer.** In Fastest voice, everyone shouts their name and answer ("Lokesh, Goa!") and the host works out who was right first, even from one mixed recording of the call.
 - **The photo is part of the show.** Tap a person and they glow while the question is read. Drag over a signboard to hide it until the answer.
 - **The host knows its place.** It is an outsider who never says "we", keeps every title respectful, and stays quiet rather than invent a family story.
-- **Photos never go to an AI company.** Only speech and text do.
+- **Photos are never sent to the AI.** Sarvam only gets speech and text. If you present the game on a call, the call service carries what is on screen.
 
 Built for the Sarvam Year-End Hackathon, "Call Family More" track.
 
