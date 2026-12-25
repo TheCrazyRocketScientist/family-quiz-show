@@ -15,7 +15,7 @@ echo 'SARVAM_API_KEY=your-key' > .env
 python3 server.py
 ```
 
-1. Open the **game master's page**, http://localhost:8000/studio.html. Add photos and tell the story behind each one, by voice or typing. Tap a person or thing to spotlight it.
+1. Open the **game master's page**, http://localhost:8000/studio.html. Add photos and tell the story behind each one, by voice or typing. Tap a person or thing to spotlight it. Drag across a giveaway, such as a signboard, to cover it until the answer.
 2. Check the questions. The green answer is the right one.
 3. Open **the stage**, http://localhost:8000, connect your mic and start. The host does the rest. From your own page you can accept an answer, skip, pause, or tell the host what to say.
 

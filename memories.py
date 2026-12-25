@@ -46,7 +46,7 @@ def path(memory_id, kind="jpg"):
 def add(jpeg):
     if jpeg[:3] != b"\xff\xd8\xff":
         raise ValueError("not a JPEG photo")
-    memory = {"id": uuid.uuid4().hex, "said": [], "facts": [], "people": [], "question": None, "mark": False}
+    memory = {"id": uuid.uuid4().hex, "said": [], "facts": [], "people": [], "question": None, "mark": False, "hide": []}
     with WRITING:
         save(load() + [memory])
     path(memory["id"]).write_bytes(jpeg)
@@ -75,6 +75,14 @@ def set_mark(memory_id, png):
     else:
         path(memory_id, "png").unlink(missing_ok=True)
     return update(memory_id, mark=bool(png))
+
+
+def set_hide(memory_id, boxes):
+    """Areas covered until the answer: [left, top, width, height], as fractions of the photo."""
+    for x, y, w, h in boxes:
+        if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+            raise ValueError("bad area to hide")
+    return update(memory_id, hide=boxes)
 
 
 def all_facts(besides=None):

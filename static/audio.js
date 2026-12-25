@@ -86,3 +86,13 @@ async function api(path, options) {
   if (!res.ok) throw new Error(data.error);
   return data;
 }
+
+// Puts a solid cover over each hidden area of a photo
+function coverUp(cover, boxes, tag = 'div', symbol = '?') {
+  cover.replaceChildren(...boxes.map(box => {
+    const el = document.createElement(tag);
+    ['left', 'top', 'width', 'height'].forEach((side, i) => { el.style[side] = box[i] * 100 + '%'; });
+    el.append(Object.assign(document.createElement('span'), { textContent: symbol }));
+    return el;
+  }));
+}

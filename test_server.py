@@ -84,6 +84,14 @@ class Book(unittest.TestCase):
         memories.update(photo["id"], question=QUESTION)
         self.assertEqual([m["id"] for m in memories.playable()], [photo["id"]])
 
+    def test_hidden_areas_reach_the_stage(self):
+        photo = memories.add(b"\xff\xd8\xff")
+        memories.update(photo["id"], question=QUESTION)
+        memories.set_hide(photo["id"], [[0.1, 0.2, 0.3, 0.4]])
+        self.assertEqual(server.Handler.get_game(None, [], {}, b"")["photos"][0]["hide"], [[0.1, 0.2, 0.3, 0.4]])
+        with self.assertRaises(ValueError):
+            memories.set_hide(photo["id"], [[0.1, 0.2, 0, 0.4]])
+
     def test_photo_ids_cannot_reach_other_files(self):
         with self.assertRaises(ValueError):
             memories.path("../.env")

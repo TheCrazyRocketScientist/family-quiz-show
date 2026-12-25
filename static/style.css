@@ -27,3 +27,6 @@ a { color: inherit; }
 .print { position: relative; display: grid; }
 .print img { grid-area: 1 / 1; display: block; border: 10px solid var(--print); }
 .print img.mark { border-color: transparent; pointer-events: none; }
+.cover { grid-area: 1 / 1; position: relative; margin: 10px; pointer-events: none; }
+.cover > * { position: absolute; container-type: size; display: grid; place-items: center; padding: 0; border: 2px solid #c9b8ff; border-radius: 6px; background: #1b1180; color: #ffb52e; font-weight: 800; }
+.cover span { font-size: min(60cqw, 60cqh); line-height: 1; }

@@ -26,6 +26,9 @@
   .print img { max-width: calc(100cqw - 8px); max-height: calc(100cqh - 8px); border: 3px solid var(--rim); }
   .print img.photo { box-shadow: 0 0 60px #7a63ff99; }
 
+  .cover { margin: 3px; }
+  .cover.open > * { opacity: 0; transform: scale(1.15); transition: .9s; }
+
   #side { align-self: center; display: grid; gap: 10px; min-width: 190px; }
   #lifelines { display: flex; gap: 8px; justify-content: center; }
   #lifelines button { border-radius: 50%; width: 88px; height: 56px; padding: 0; line-height: 1.05; font-size: 17px; font-weight: 700; border-color: var(--rim); background: radial-gradient(#3b35c9, var(--deep)); }
@@ -81,7 +84,7 @@
     #options button { padding: 4px 18px; font-size: 16px; }
     #options b { margin-right: 6px; }
   }
-  @media (prefers-reduced-motion: reduce) { #options .right { animation: none; } .locked #frame, .locked #side { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #options .right { animation: none; } .locked #frame, .locked #side, .cover.open > * { transition: none; } }
 </style>
 
 <main id="setup">
@@ -109,7 +112,7 @@
 </main>
 
 <main id="game" hidden>
-  <div id="frame"><div class="print"><img class="photo" alt="Quiz photo"><img class="mark" alt="" hidden></div></div>
+  <div id="frame"><div class="print"><img class="photo" alt="Quiz photo"><img class="mark" alt="" hidden><div class="cover"></div></div></div>
   <div id="side">
     <div id="lifelines"><button id="fifty">50:50</button><button id="family">Ask the family</button></div>
     <ol id="ladder"></ol>
@@ -197,6 +200,7 @@ function draw() {
     return button;
   }));
   $('line').textContent = q.text || '';
+  document.querySelector('.cover').classList.toggle('open', q.done);
   for (const life of ['fifty', 'family']) {
     $(life).classList.toggle('used', !!used[life]);
     $(life).disabled = used[life] || q.done;
@@ -235,6 +239,7 @@ async function ask(step) {
   const photo = photos[asked];
   q = { ...photo, ...playerAt(asked), options: {}, gone: '', pick: null, stage: 'pick', done: false, unsure: 0, before: won };
   asked++;
+  coverUp(document.querySelector('.cover'), photo.hide); // before the photo, so nothing shows early
   document.querySelector('.photo').src = 'api/photo/' + photo.id;
   const mark = document.querySelector('.mark');
   mark.hidden = !photo.mark;

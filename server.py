@@ -339,6 +339,9 @@ class Handler(SimpleHTTPRequestHandler):
     def post_mark(self, parts, query, body):
         return memories.set_mark(parts[0], body)
 
+    def post_hide(self, parts, query, body):
+        return memories.set_hide(parts[0], json.loads(body))
+
     def post_tell(self, parts, query, body):
         said = self.words(body)
         if not said.strip():
@@ -370,7 +373,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get_game(self, parts, query, body):
         return {"voice": bool(api_key()),
-                "photos": [{"id": m["id"], "mark": m["mark"], "credit": m.get("credit", "")} for m in memories.playable()]}
+                "photos": [{"id": m["id"], "mark": m["mark"], "hide": m.get("hide", []), "credit": m.get("credit", "")} for m in memories.playable()]}
 
     def post_ask(self, parts, query, body):
         memory, lang = memories.find(parts[0]), LANGUAGES[query["lang"]]
