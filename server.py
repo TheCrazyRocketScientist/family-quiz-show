@@ -148,19 +148,20 @@ RESPECT = ("Real family members, including elders, are listening. Be warm and re
 
 def draft(memory, other_than=None):
     """A question in both languages, from what the game master said about a photo."""
-    told = {"game master said": memory["said"], "part of the photo is highlighted for the players": memory["mark"],
-            "names in this family": memories.people(), "background from other photos": memories.all_facts(besides=memory["id"])[-30:]}
+    # Only names from other photos: given their stories too, it stitches them into nonsense answers.
+    told = {"game master said": memory["said"], "names in this family": memories.people()}
     if other_than:
         told["already asked"] = {"question": other_than["en"]["q"], "answer": other_than["en"]["options"][0]}
     for _ in range(5):
         question = as_json(
             "You prepare a family quiz about one photo, from what the game master said about it. Return:\n"
             "en: one multiple-choice question about the photo, in English, with 4 options of at most 5 words each. "
-            "The FIRST option is the correct answer and must come from what they said. The other three are wrong, but someone who knows "
-            "this family could believe them: they fit the place, time, occasion and people in the story. "
+            "The FIRST option is the correct answer and must come from what they said. The other three are wrong but believable: "
+            "ordinary, real things that someone looking at this photo might guess, as specific as the correct answer and worded the same way. "
+            "If the answer is a zoo, they are other zoos. Each option must be a natural answer if said on its own. "
             "All four must be the same kind of answer: four people for who, four places for where, four things for what, four reasons "
             "for why. For who, use other people from this family, then relations such as Chacha ji or Bua ji. If the true answer to a who "
-            "question is not a person, ask something else. Use the background only for believable wrong answers, never for the correct one. "
+            "question is not a person, ask something else. Never say highlighted, circled or marked. "
             + RESPECT + "If they dictated a question, use it. Never give the answer away in the question. "
             + ("Ask about a DIFFERENT fact from the one already asked, so the correct answer is different too.\n"
                if other_than else "Prefer the detail the family will most enjoy remembering.\n") +
@@ -172,6 +173,19 @@ def draft(memory, other_than=None):
     raise ValueError("Saved the story, but couldn't make a good question from it. Tell me a bit more about this photo.")
 
 
+ODD = 0.8  # measured: nonsense scored 0.96 or more, sensible answers 0.6 or less
+
+
+RELATIONS = {"nana": "नाना", "nani": "नानी", "dada": "दादा", "dadi": "दादी", "mama": "मामा", "mami": "मामी", "mausa": "मौसा", "mausi": "मौसी",
+             "chacha": "चाचा", "chachi": "चाची", "bua": "बुआ", "phupha": "फूफा", "tau": "ताऊ", "tai": "ताई"}
+
+
+def same_relatives(question):
+    """Whether the Hindi answers name the same relatives as the English ones. The model sometimes swaps them."""
+    return all(hindi in hi for en, hi in zip(question["en"]["options"], question["hi"]["options"])
+               for word, hindi in RELATIONS.items() if re.search(rf"\b{word}\b", en.lower()))
+
+
 def sound(memory, question, other_than):
     """Whether a drafted question is fit to ask. The model that writes them invents answers now and then."""
     try:
@@ -181,24 +195,29 @@ def sound(memory, question, other_than):
     # English letters inside Hindi words, which the host then can't say.
     if re.search("[A-Za-z]", question["hi"]["q"] + "".join(question["hi"]["options"])):
         return False
-    if re.search("[\u0900-\u097f]", question["en"]["q"] + "".join(question["en"]["options"])) or "माउसा" in str(question["hi"]):
+    if re.search("[\u0900-\u097f]", question["en"]["q"] + "".join(question["en"]["options"])) or not same_relatives(question):
         return False
     q, (right, *wrong) = question["en"]["q"], question["en"]["options"]
     tests = {
         "stated": f'Does the story clearly say that the answer to "{q}" is "{right}"?',
         "misfit": "Does any of the four answers fail to fit the question grammatically, such as an event or a date offered "
                   "for a who question?",
+        "odd": "Is any of the four answers strange or clumsy as a reply to the question, such as a train or an animal offered for a where "
+               "question, or words that don't belong together?",
         "rude": "Would any answer embarrass or insult a family elder, such as an animal or an object offered next to a person's name, "
                 "or a joke about someone's looks or age?",
     }
+    pairs = [f"{en} = {hi}" for en, hi in zip(question["en"]["options"], question["hi"]["options"])]
+    tests["differs"] = "Does any pair in translations name a different person, place or thing in Hindi than in English, such as Nana ji = नानी जी?"
     answers = sarvam("/v2/systemone", json={
-        "model": "sarvam-prism", "state": {"story": " ".join(memory["said"]), "question": q, "answers": [right, *wrong]},
+        "model": "sarvam-prism", "state": {"story": " ".join(memory["said"]), "question": q, "answers": [right, *wrong], "translations": pairs},
         "questions": {k: {"type": "noul", "instructions": t} for k, t in tests.items()},
     })["answers"]
     if other_than and right.lower() == other_than["en"]["options"][0].lower():
         return False
     # Measured on 17 good and bad examples: good ones scored 0.95 or more, and 0.04 or less.
-    return answers["stated"]["noul"] > 0.9 and answers["misfit"]["noul"] < 0.5 and answers["rude"]["noul"] < 0.3
+    return answers["stated"]["noul"] > 0.9 and answers["misfit"]["noul"] < 0.5 and answers["rude"]["noul"] < 0.3 and answers["odd"]["noul"] < ODD \
+        and answers["differs"]["noul"] < 0.5
 
 
 def check(question):

@@ -140,10 +140,15 @@ class Questions(unittest.TestCase):
         memory = {"said": ["Goa trip"]}
         for stated, misfit, rude, good in [(0.97, 0.03, 0.04, True), (0.57, 0.03, 0.04, False), (0.97, 0.96, 0.04, False), (0.97, 0.03, 0.6, False)]:
             with patch("server.sarvam", return_value={"answers": {
-                    "stated": {"noul": stated}, "misfit": {"noul": misfit}, "rude": {"noul": rude}}}):
+                    "stated": {"noul": stated}, "misfit": {"noul": misfit}, "rude": {"noul": rude}, "odd": {"noul": 0.1}, "differs": {"noul": 0.1}}}):
                 self.assertEqual(server.sound(memory, QUESTION, None), good)
         mixed = {**QUESTION, "hi": {"q": "रिunion कहाँ?", "options": QUESTION["hi"]["options"]}}
         self.assertFalse(server.sound(memory, mixed, None))
+
+    def test_swapped_relatives_are_noticed(self):
+        for hindi, same in [("नाना जी का घर", True), ("नानी जी का घर", False), ("माउसा जी", False)]:
+            question = {"en": {"options": ["Nana ji's house", "Goa"]}, "hi": {"options": [hindi, "गोवा"]}}
+            self.assertEqual(server.same_relatives(question), same)
 
     def test_repeated_options_are_rejected(self):
         with self.assertRaises(ValueError):
