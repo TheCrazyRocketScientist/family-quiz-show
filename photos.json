@@ -1,0 +1,6 @@
+[
+  {"file": "varanasi.jpg", "ask": "place", "place": "Varanasi", "year": 2014, "credit": "Rickard Törnblad, CC BY-SA 4.0"},
+  {"file": "mysore.jpg", "ask": "year", "place": "Mysore", "year": 2018, "credit": "Pinakpani, CC BY-SA 4.0"},
+  {"file": "hampi.jpg", "ask": "place", "place": "Hampi", "year": 2016, "credit": "Ajayreddykalavalli, CC BY-SA 4.0"},
+  {"file": "marina.jpg", "ask": "year", "place": "Marina Beach, Chennai", "year": 2011, "credit": "B Balaji, CC BY-SA 2.0"}
+]

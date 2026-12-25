@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Family Quiz Show</title>
+<style>
+  body { font: 18px system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 1100px; background: #14213d; color: #fff; }
+  button, input, select { font: inherit; padding: 8px 12px; }
+  #photo { display: block; width: 100%; height: 56vh; object-fit: contain; background: #000; }
+  #line { font-size: 32px; min-height: 80px; margin: 12px 0; }
+  #scores { display: flex; gap: 32px; font-size: 26px; }
+  #scores .turn { color: #fca311; }
+  #status { min-height: 28px; color: #fca311; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  #credit, #log { font-size: 14px; color: #b8c0d4; white-space: pre-wrap; }
+</style>
+<div id="scores"></div>
+<img id="photo" alt="Quiz photo" hidden>
+<div id="credit"></div>
+<div id="line">Family Quiz Show</div>
+<div id="status"></div>
+<div class="row">
+  <button id="next">Ask a question</button>
+  <button id="again" disabled>Listen again</button>
+  <form id="typed"><input id="text" placeholder="or type an answer" autocomplete="off"> <button>Send</button></form>
+</div>
+<div class="row">
+  <button id="mic">Connect my mic</button>
+  <button id="call">Connect Meet call</button>
+  <a href="audio-test.html" style="color:inherit">Audio test</a>
+</div>
+<div class="row" id="players">
+  <span><input value="Nani" size="10"> <select><option value="hi">Hindi<option value="en">English</select></span>
+  <span><input value="Rohan" size="10"> <select><option value="hi">Hindi<option value="en" selected>English</select></span>
+</div>
+<div id="log"></div>
+<script src="audio.js"></script>
+<script>
+const SPEECH_LEVEL = 0.015, SILENCE_MS = 1200, WAIT_MS = 8000, MAX_MS = 20000; // Saaras takes up to 30 s
+
+const scores = [0, 0];
+let photos = [], asked = 0, current = null, listening = null;
+
+const playerAt = i => {
+  const row = $('players').children[i];
+  return { player: row.children[0].value.trim() || `Player ${i + 1}`, lang: row.children[1].value };
+};
+
+function showScores() {
+  $('scores').replaceChildren(...scores.map((points, i) => {
+    const el = document.createElement('span');
+    el.textContent = `${playerAt(i).player}: ${points}`;
+    el.className = current?.turn === i ? 'turn' : '';
+    return el;
+  }));
+}
+
+function loudness() {
+  const samples = new Float32Array(2048);
+  return Math.max(0, ...Object.values(inputs).map(({ analyser }) => {
+    analyser.getFloatTimeDomainData(samples);
+    return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+  }));
+}
+
+async function api(path, options) {
+  const { photo, player, lang } = current;
+  const res = await fetch(`/api/${path}?${new URLSearchParams({ photo, player, lang })}`, { method: 'POST', ...options });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function say({ text, audio }) {
+  $('line').textContent = text;
+  if (!audio) return;
+  const player = new Audio('data:audio/mpeg;base64,' + audio);
+  const ended = new Promise((resolve, reject) => { player.onended = resolve; player.onerror = () => reject(new Error('could not play the host')); });
+  await player.play();
+  return ended;
+}
+
+// Records until the player stops talking. Resolves to null if nobody spoke or an answer was typed.
+async function record() {
+  const recorder = new MediaRecorder(mix.stream), chunks = [];
+  const session = listening = { cancelled: false };
+  recorder.ondataavailable = e => chunks.push(e.data);
+  const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+  recorder.start();
+  const start = performance.now();
+  let lastSpeech = 0;
+  while (!session.cancelled) {
+    await sleep(50);
+    const now = performance.now();
+    if (loudness() > SPEECH_LEVEL) lastSpeech = now;
+    if (lastSpeech ? now - lastSpeech > SILENCE_MS : now - start > WAIT_MS) break;
+    if (now - start > MAX_MS) break;
+  }
+  recorder.stop();
+  await stopped;
+  listening = null;
+  return session.cancelled || !lastSpeech ? null : { blob: new Blob(chunks, { type: recorder.mimeType }), lastSpeech };
+}
+
+async function listen() {
+  if (!Object.keys(inputs).length) { $('status').textContent = 'Type the answer, or connect a mic.'; return; }
+  $('status').textContent = `Listening to ${current.player}...`;
+  const answer = await record();
+  if (answer) await submit(answer.blob, answer.blob.type, answer.lastSpeech);
+  else if (current) $('status').textContent = "Didn't hear anything. Listen again, or type the answer.";
+}
+
+async function submit(body, type, since) {
+  const { turn } = current;
+  $('status').textContent = 'Checking...';
+  const result = await api('answer', { body, headers: { 'Content-Type': type } });
+  current = null;
+  scores[turn] += result.points;
+  showScores();
+  $('status').textContent = `Heard: "${result.said}"  +${result.points}`;
+  log(`reply after ${((performance.now() - since) / 1000).toFixed(1)} s ${JSON.stringify(result.times)}`);
+  await say(result);
+}
+
+let busy = false;
+async function run(action) {
+  if (busy) return;
+  busy = true;
+  $('next').disabled = $('again').disabled = true;
+  try { await ctx.resume(); await action(); }
+  catch (e) { $('status').textContent = e.message; log(e.message); }
+  busy = false;
+  $('next').disabled = false;
+  $('again').disabled = !current;
+}
+
+$('next').onclick = () => run(async () => {
+  const photo = asked % photos.length, turn = asked % scores.length;
+  current = { photo, turn, ...playerAt(turn) };
+  showScores();
+  $('photo').src = 'photos/' + photos[photo].file;
+  $('photo').hidden = false;
+  $('credit').textContent = 'Photo: ' + photos[photo].credit;
+  $('status').textContent = '';
+  const question = await api('ask');
+  asked++;
+  await say(question);
+  await listen();
+});
+
+$('again').onclick = () => run(listen);
+
+$('typed').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('text').value.trim();
+  if (!text || !current) return;
+  if (listening) { listening.cancelled = true; while (busy) await sleep(20); }
+  if (busy) return;
+  $('text').value = '';
+  run(() => submit(text, 'text/plain', performance.now()));
+};
+
+for (const [id, connectInput] of [['mic', connectMic], ['call', connectCall]]) {
+  $(id).onclick = async () => {
+    try { await ctx.resume(); await connectInput(); }
+    catch (e) { log(`${id} failed: ${e.message}`); }
+  };
+}
+
+$('players').oninput = showScores;
+showScores();
+fetch('/api/photos').then(r => r.json()).then(data => {
+  photos = data.photos;
+  if (!data.voice) $('status').textContent = 'Voice is off: add SARVAM_API_KEY to .env. Typed answers still work.';
+});
+</script>
+</html>
